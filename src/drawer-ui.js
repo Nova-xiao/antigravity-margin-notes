@@ -684,11 +684,14 @@
       if (folderStatus) this.folderStatus = folderStatus;
 
       const dotClass = this.bridgeStatus.ready ? 'ok' : 'warn';
-      const label = this.bridgeStatus.ready
-        ? this.bridgeStatus.mode === 'calibrated'
-          ? 'Side Question 已校准'
-          : 'Side Question 已连接'
-        : '未检测到 Side Question';
+      let label = '待校准（点右上角「校准」）';
+      if (this.bridgeStatus.ready) {
+        if (this.bridgeStatus.mode === 'calibrated' || this.bridgeStatus.mode === 'calibrated-standby') {
+          label = '已就绪（自动代理）';
+        } else {
+          label = '已连接（自动代理）';
+        }
+      }
       this.$bridgeStatus.innerHTML = `<span class="dot ${dotClass}"></span><span>${escapeHtml(
         label
       )}</span>`;
@@ -715,7 +718,7 @@
           <div class="empty-state">
             在左侧长回答中选中任意文字，<br>
             点击 <strong>Ask about it</strong> 即可在此创建锚定批注。<br><br>
-            请先在页面中打开 <strong>Side Question</strong>（或点右上角「校准」），追问会自动复用主对话上下文与订阅额度。
+            无需手动打开原生 Side Question 栏——首次使用点右上角「校准」绑定一次，之后提问会自动在后台代发并回传回答。
           </div>
         `;
         return;
