@@ -579,6 +579,20 @@
       .msg-assistant p:last-child {
         margin-bottom: 0;
       }
+      .msg-assistant strong,
+      .msg-assistant b {
+        font-weight: 650;
+        color: var(--text-primary);
+      }
+      .msg-assistant em,
+      .msg-assistant i {
+        font-style: italic;
+      }
+      .msg-assistant del,
+      .msg-assistant s {
+        text-decoration: line-through;
+        opacity: 0.72;
+      }
       .msg-assistant h1,
       .msg-assistant h2,
       .msg-assistant h3,

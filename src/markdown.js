@@ -142,6 +142,32 @@
     return { MarkedLib, renderer };
   }
 
+  /**
+   * Fixes CommonMark's well-known CJK punctuation flanking issue where
+   * `**“强调”**`, `**（重点）**`, or `**强调：**后面` fail to parse as <strong>.
+   * Only touches text outside <pre>, <code>, and <math> tags.
+   */
+  function fixCjkEmphasis(html) {
+    const protectedSlots = [];
+    const stash = (m) => {
+      const idx = protectedSlots.length;
+      protectedSlots.push(m);
+      return `@@AGPROT_${idx}@@`;
+    };
+
+    let out = html
+      .replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/gi, stash)
+      .replace(/<code\b[^>]*>[\s\S]*?<\/code>/gi, stash)
+      .replace(/<math\b[^>]*>[\s\S]*?<\/math>/gi, stash);
+
+    // Replace remaining literal ***...***, **...**, and ~~...~~ in prose
+    out = out.replace(/\*\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*\*/g, '<strong><em>$1</em></strong>');
+    out = out.replace(/\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/~~([^\s~](?:[^~\n]*?[^\s~])?)~~/g, '<del>$1</del>');
+
+    return out.replace(/@@AGPROT_(\d+)@@/g, (_, idx) => protectedSlots[Number(idx)] || '');
+  }
+
   let cachedMarked = null;
 
   function renderMarkdown(rawText) {
@@ -161,6 +187,7 @@
         renderer,
       });
       html = sanitizeHtml(html);
+      html = fixCjkEmphasis(html);
     } else {
       html = escapeHtml(text).replace(/\n/g, '<br>');
     }
