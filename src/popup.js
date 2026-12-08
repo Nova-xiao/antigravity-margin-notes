@@ -1,4 +1,5 @@
 const CONTENT_FILES = [
+  'src/vendor/katex.min.js',
   'src/markdown.js',
   'src/storage.js',
   'src/anchor.js',

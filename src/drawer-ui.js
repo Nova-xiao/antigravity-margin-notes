@@ -490,18 +490,30 @@
       .note-action-btn,
       .note-delete {
         background: transparent;
-        border: none;
-        color: var(--text-muted);
+        border: 1px solid transparent;
+        color: var(--text-secondary);
         cursor: pointer;
-        padding: 3px 5px;
-        border-radius: 6px;
-        font-size: 12px;
+        min-width: 28px;
+        height: 28px;
+        padding: 0 6px;
+        border-radius: 7px;
+        font-size: 14px;
         line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+
+      .note-action-btn svg {
+        width: 16px;
+        height: 16px;
       }
 
       .note-action-btn:hover {
         color: var(--text-primary);
         background: var(--bg-card-hover);
+        border-color: var(--border-subtle);
       }
 
       .note-delete:hover {
@@ -644,6 +656,26 @@
         border: 1px solid var(--border-subtle);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 11.5px;
+      }
+
+      /* LaTeX MathML styling */
+      .md-math-block {
+        margin: 8px 0;
+        padding: 8px 10px;
+        overflow-x: auto;
+        text-align: center;
+        font-size: 1.08em;
+        background: rgba(138, 180, 248, 0.04);
+        border-radius: 8px;
+      }
+
+      .md-math-inline {
+        font-size: 1.04em;
+        vertical-align: baseline;
+      }
+
+      math {
+        color: var(--text-primary);
       }
 
       .note-composer {
@@ -1092,7 +1124,11 @@
                   ${escapeHtml(note.quote.exact)}
                 </div>
                 <div class="note-card-actions">
-                  <button class="note-action-btn" data-action="collapse" title="收起为紧凑按钮">▴</button>
+                  <button class="note-action-btn" data-action="collapse" title="收起为紧凑按钮">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="18 15 12 9 6 15"></polyline>
+                    </svg>
+                  </button>
                   <button class="note-delete" data-action="delete" title="删除此批注">✕</button>
                 </div>
               </div>
