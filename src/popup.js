@@ -1,4 +1,5 @@
 const CONTENT_FILES = [
+  'src/markdown.js',
   'src/storage.js',
   'src/anchor.js',
   'src/drawer-ui.js',

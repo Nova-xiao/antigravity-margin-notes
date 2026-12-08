@@ -46,7 +46,20 @@
       fullText += val;
       segments.push({ node, start, end: fullText.length });
     }
-    return { fullText, segments };
+
+    // Also build a whitespace-stripped compact index with char-to-raw-offset mapping
+    // so multi-line / cross-block selections re-anchor reliably after SPA re-renders
+    let compactText = '';
+    const compactToRaw = [];
+    for (let i = 0; i < fullText.length; i++) {
+      const ch = fullText[i];
+      if (!/\s/.test(ch)) {
+        compactText += ch;
+        compactToRaw.push(i);
+      }
+    }
+
+    return { fullText, segments, compactText, compactToRaw };
   }
 
   function wrapRangeOffsets(segments, startOffset, endOffset, noteId) {
@@ -88,34 +101,61 @@
     return createdMarks;
   }
 
-  function locateQuoteOffset(fullText, quote) {
+  function locateQuoteRange(index, quote) {
     const exact = quote?.exact;
-    if (!exact) return -1;
+    if (!exact) return null;
 
+    const { fullText, compactText, compactToRaw } = index;
     const prefix = quote.prefix || '';
     const suffix = quote.suffix || '';
 
-    // 1. Try exact match with prefix + suffix
+    // 1. Exact raw text match (with prefix/suffix disambiguation)
     if (prefix || suffix) {
-      const combined = prefix + exact + suffix;
-      const idx = fullText.indexOf(combined);
-      if (idx !== -1) return idx + prefix.length;
+      const idx = fullText.indexOf(prefix + exact + suffix);
+      if (idx !== -1) return { start: idx + prefix.length, end: idx + prefix.length + exact.length };
     }
-
-    // 2. Try prefix + exact
     if (prefix) {
       const idx = fullText.indexOf(prefix + exact);
-      if (idx !== -1) return idx + prefix.length;
+      if (idx !== -1) return { start: idx + prefix.length, end: idx + prefix.length + exact.length };
     }
-
-    // 3. Try exact + suffix
     if (suffix) {
       const idx = fullText.indexOf(exact + suffix);
-      if (idx !== -1) return idx;
+      if (idx !== -1) return { start: idx, end: idx + exact.length };
+    }
+    const rawIdx = fullText.indexOf(exact);
+    if (rawIdx !== -1) {
+      return { start: rawIdx, end: rawIdx + exact.length };
     }
 
-    // 4. Fallback to first exact match
-    return fullText.indexOf(exact);
+    // 2. Whitespace-insensitive compact match (handles cross-paragraph / list / span selections)
+    const compactExact = exact.replace(/\s+/g, '');
+    if (!compactExact) return null;
+
+    const compactPrefix = prefix.replace(/\s+/g, '').slice(-24);
+    const compactSuffix = suffix.replace(/\s+/g, '').slice(0, 24);
+
+    let cIdx = -1;
+    if (compactPrefix || compactSuffix) {
+      const found = compactText.indexOf(compactPrefix + compactExact + compactSuffix);
+      if (found !== -1) cIdx = found + compactPrefix.length;
+    }
+    if (cIdx === -1 && compactPrefix) {
+      const found = compactText.indexOf(compactPrefix + compactExact);
+      if (found !== -1) cIdx = found + compactPrefix.length;
+    }
+    if (cIdx === -1 && compactSuffix) {
+      const found = compactText.indexOf(compactExact + compactSuffix);
+      if (found !== -1) cIdx = found;
+    }
+    if (cIdx === -1) {
+      cIdx = compactText.indexOf(compactExact);
+    }
+
+    if (cIdx === -1) return null;
+    const rawStart = compactToRaw[cIdx];
+    const rawEnd = compactToRaw[cIdx + compactExact.length - 1] + 1;
+    if (typeof rawStart !== 'number' || typeof rawEnd !== 'number') return null;
+    return { start: rawStart, end: rawEnd };
   }
 
   const MarginAnchor = {
@@ -216,14 +256,13 @@
       );
       if (missing.length === 0) return;
 
-      const { fullText, segments } = buildFlatTextIndex(document.body);
-      if (!fullText) return;
-
       for (const note of missing) {
-        const startOffset = locateQuoteOffset(fullText, note.quote);
-        if (startOffset === -1) continue;
-        const endOffset = startOffset + note.quote.exact.length;
-        wrapRangeOffsets(segments, startOffset, endOffset, note.id);
+        // Rebuild index per note because splitText mutates DOM text nodes
+        const index = buildFlatTextIndex(document.body);
+        if (!index.fullText) return;
+        const rangeOffsets = locateQuoteRange(index, note.quote);
+        if (!rangeOffsets) continue;
+        wrapRangeOffsets(index.segments, rangeOffsets.start, rangeOffsets.end, note.id);
       }
     },
 

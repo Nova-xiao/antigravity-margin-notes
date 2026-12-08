@@ -15,19 +15,11 @@
       .replace(/"/g, '&quot;');
   }
 
-  function renderLightMarkdown(text) {
-    let html = escapeHtml(text);
-    // Fenced code blocks
-    html = html.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
-      return `<pre class="code-block"><code>${code.trim()}</code></pre>`;
-    });
-    // Inline code
-    html = html.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
-    // Bold
-    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    // Line breaks
-    html = html.replace(/\n/g, '<br>');
-    return html;
+  function renderMarkdown(text) {
+    if (window.__AG_MARGIN_MARKDOWN__?.render) {
+      return window.__AG_MARGIN_MARKDOWN__.render(text);
+    }
+    return escapeHtml(text).replace(/\n/g, '<br>');
   }
 
   function detectHostTheme() {
@@ -336,7 +328,86 @@
         color: var(--text-primary);
       }
 
-      /* Individual Note Card */
+      /* Collapsed compact button-like note pill */
+      .note-pill {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 11px;
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        color: var(--text-primary);
+        cursor: pointer;
+        text-align: left;
+        font-family: inherit;
+        transition: background 120ms ease, border-color 120ms ease;
+      }
+
+      .note-pill:hover {
+        background: var(--bg-card-hover);
+        border-color: var(--border-active);
+      }
+
+      .note-pill.active {
+        border-color: var(--border-active);
+      }
+
+      .note-pill-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .note-pill-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        flex-shrink: 0;
+      }
+
+      .note-pill-dot.pending {
+        background: #fbbc04;
+        animation: ag-dot-blink 1.2s ease-in-out infinite;
+      }
+
+      @keyframes ag-dot-blink {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+
+      .note-pill-text {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .note-pill-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+        color: var(--text-muted);
+        font-size: 11px;
+      }
+
+      .note-pill-count {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--accent-bg);
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      /* Expanded Note Card */
       .note-card {
         background: var(--bg-card);
         border: 1px solid var(--border-subtle);
@@ -356,7 +427,14 @@
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
-        gap: 8px;
+        gap: 6px;
+      }
+
+      .note-card-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
       }
 
       .note-quote {
@@ -377,15 +455,21 @@
         color: var(--text-primary);
       }
 
+      .note-action-btn,
       .note-delete {
         background: transparent;
         border: none;
         color: var(--text-muted);
         cursor: pointer;
-        padding: 2px 4px;
+        padding: 3px 5px;
         border-radius: 6px;
-        font-size: 13px;
+        font-size: 12px;
         line-height: 1;
+      }
+
+      .note-action-btn:hover {
+        color: var(--text-primary);
+        background: var(--bg-card-hover);
       }
 
       .note-delete:hover {
@@ -434,21 +518,98 @@
         color: var(--accent);
       }
 
-      .code-block {
+      /* Rich Markdown typography inside assistant answers */
+      .msg-assistant .md-p {
+        margin: 0 0 8px;
+      }
+      .msg-assistant .md-p:last-child {
+        margin-bottom: 0;
+      }
+      .msg-assistant .md-h {
+        margin: 10px 0 5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        line-height: 1.35;
+      }
+      .msg-assistant .md-h:first-child {
+        margin-top: 0;
+      }
+      .msg-assistant .md-h1 { font-size: 14.5px; }
+      .msg-assistant .md-h2 { font-size: 13.5px; }
+      .msg-assistant .md-h3 { font-size: 13px; }
+      .msg-assistant .md-h4 { font-size: 12.5px; }
+      .msg-assistant .md-list {
+        margin: 4px 0 8px;
+        padding-left: 18px;
+      }
+      .msg-assistant .md-list li {
+        margin: 3px 0;
+      }
+      .msg-assistant .md-quote {
         margin: 6px 0;
-        padding: 8px 10px;
-        border-radius: 8px;
-        background: var(--bg-input);
+        padding: 4px 10px;
+        border-left: 2.5px solid var(--border-active);
+        color: var(--text-secondary);
+        background: rgba(138, 180, 248, 0.05);
+        border-radius: 0 6px 6px 0;
+      }
+      .msg-assistant .md-hr {
+        border: none;
+        border-top: 1px solid var(--border-subtle);
+        margin: 10px 0;
+      }
+      .msg-assistant .md-link {
+        color: var(--accent);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .msg-assistant .md-table-wrap {
+        overflow-x: auto;
+        margin: 8px 0;
+      }
+      .msg-assistant .md-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11.5px;
+      }
+      .msg-assistant .md-table th,
+      .msg-assistant .md-table td {
         border: 1px solid var(--border-subtle);
+        padding: 5px 8px;
+        text-align: left;
+      }
+      .msg-assistant .md-table th {
+        background: var(--bg-input);
+        font-weight: 600;
+      }
+      .code-wrap {
+        margin: 8px 0;
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-input);
+      }
+      .code-lang {
+        padding: 3px 10px;
+        font-size: 10.5px;
+        color: var(--text-muted);
+        border-bottom: 1px solid var(--border-subtle);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+      .code-block {
+        margin: 0;
+        padding: 8px 10px;
         overflow-x: auto;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 11.5px;
+        line-height: 1.45;
       }
 
       .inline-code {
-        padding: 1px 4px;
+        padding: 1px 5px;
         border-radius: 4px;
         background: var(--bg-input);
+        border: 1px solid var(--border-subtle);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 11.5px;
       }
@@ -537,7 +698,8 @@
       this.isOpen = false;
       this.activeNoteId = null;
       this.notes = [];
-      this.bridgeStatus = { ready: false, mode: 'none' };
+      this.collapsedIds = new Set();
+      this.hostStatus = { hostInstalled: false, hasAgy: false };
       this.folderStatus = { bound: false, granted: false, name: '' };
       this.toastTimer = null;
 
@@ -584,6 +746,9 @@
               <span class="count-pill" id="count-pill">0</span>
             </div>
             <div class="header-actions">
+              <button class="icon-btn" id="btn-collapse-all" type="button" title="一键折叠或展开全部批注">
+                <span>全折</span>
+              </button>
               <button class="icon-btn" id="btn-folder" type="button" title="绑定本地项目文件夹同步 .json / .md">
                 <span>目录</span>
               </button>
@@ -612,6 +777,7 @@
       this.$notesList = this.shadow.getElementById('notes-list');
       this.$bridgeStatus = this.shadow.getElementById('bridge-status');
       this.$folderStatus = this.shadow.getElementById('folder-status');
+      this.$btnCollapseAll = this.shadow.getElementById('btn-collapse-all');
       this.$btnFolder = this.shadow.getElementById('btn-folder');
       this.$btnClose = this.shadow.getElementById('btn-close');
       this.$toast = this.shadow.getElementById('toast');
@@ -628,9 +794,29 @@
 
       this.$edgeToggle.addEventListener('click', () => this.open());
       this.$btnClose.addEventListener('click', () => this.close());
+      this.$btnCollapseAll.addEventListener('click', () => this.toggleAllCollapsed());
       this.$btnFolder.addEventListener('click', () => this.handlers.onBindFolder?.());
 
       this.syncTheme();
+    }
+
+    expandNote(noteId) {
+      if (noteId) this.collapsedIds.delete(noteId);
+    }
+
+    collapseNote(noteId) {
+      if (noteId) this.collapsedIds.add(noteId);
+    }
+
+    toggleAllCollapsed() {
+      if (this.notes.length === 0) return;
+      const allCollapsed = this.notes.every((n) => this.collapsedIds.has(n.id));
+      if (allCollapsed) {
+        this.collapsedIds.clear();
+      } else {
+        this.notes.forEach((n) => this.collapsedIds.add(n.id));
+      }
+      this.renderNotes(this.notes, this.activeNoteId, false);
     }
 
     syncTheme() {
@@ -733,6 +919,12 @@
       this.$countPill.textContent = String(notes.length);
       this.$edgeBadge.textContent = String(notes.length);
 
+      const allCollapsed = notes.length > 0 && notes.every((n) => this.collapsedIds.has(n.id));
+      if (this.$btnCollapseAll) {
+        this.$btnCollapseAll.style.display = notes.length > 0 ? 'inline-flex' : 'none';
+        this.$btnCollapseAll.innerHTML = `<span>${allCollapsed ? '全展' : '全折'}</span>`;
+      }
+
       if (notes.length === 0) {
         this.$notesList.innerHTML = `
           <div class="empty-state">
@@ -747,6 +939,33 @@
       this.$notesList.innerHTML = notes
         .map((note) => {
           const isActive = note.id === this.activeNoteId;
+          const isCollapsed = this.collapsedIds.has(note.id);
+          const msgCount = (note.messages || []).filter((m) => m.role === 'user').length;
+
+          // Compact button-like row when collapsed
+          if (isCollapsed) {
+            const firstQuestion = (note.messages || []).find((m) => m.role === 'user')?.text;
+            const preview = firstQuestion || note.quote.exact;
+            return `
+              <button
+                type="button"
+                class="note-pill ${isActive ? 'active' : ''}"
+                data-note-id="${escapeHtml(note.id)}"
+                data-action="expand"
+                title="${escapeHtml(note.quote.exact)}"
+              >
+                <span class="note-pill-left">
+                  <span class="note-pill-dot ${note.isPending ? 'pending' : ''}"></span>
+                  <span class="note-pill-text">${escapeHtml(preview)}</span>
+                </span>
+                <span class="note-pill-meta">
+                  ${msgCount > 0 ? `<span class="note-pill-count">${msgCount}</span>` : ''}
+                  <span>▸</span>
+                </span>
+              </button>
+            `;
+          }
+
           const msgsHtml = (note.messages || [])
             .map((msg) => {
               if (msg.role === 'user') {
@@ -755,13 +974,13 @@
               if (msg.role === 'error') {
                 return `<div class="msg msg-error">${escapeHtml(msg.text)}</div>`;
               }
-              return `<div class="msg msg-assistant">${renderLightMarkdown(msg.text)}</div>`;
+              return `<div class="msg msg-assistant">${renderMarkdown(msg.text)}</div>`;
             })
             .join('');
 
           const streamingHtml = note.isPending
             ? note.streamingText
-              ? `<div class="msg msg-assistant">${renderLightMarkdown(note.streamingText)}</div><div class="msg-streaming">● 正在流式生成...</div>`
+              ? `<div class="msg msg-assistant">${renderMarkdown(note.streamingText)}</div><div class="msg-streaming">● 正在流式生成...</div>`
               : `<div class="msg-streaming">● 正在通过本地 agy 生成回答（可放心切换对话）...</div>`
             : '';
 
@@ -773,7 +992,10 @@
                 <div class="note-quote" data-action="locate" title="点击定位到正文高亮处">
                   ${escapeHtml(note.quote.exact)}
                 </div>
-                <button class="note-delete" data-action="delete" title="删除此批注">✕</button>
+                <div class="note-card-actions">
+                  <button class="note-action-btn" data-action="collapse" title="收起为紧凑按钮">▴</button>
+                  <button class="note-delete" data-action="delete" title="删除此批注">✕</button>
+                </div>
               </div>
               <div class="note-messages">
                 ${msgsHtml}
@@ -808,13 +1030,31 @@
     }
 
     _bindNoteEvents(focusComposer) {
+      // Collapsed pill buttons -> expand & locate
+      this.$notesList.querySelectorAll('.note-pill').forEach((pill) => {
+        const noteId = pill.dataset.noteId;
+        pill.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.expandNote(noteId);
+          this.handlers.onSelectNote?.(noteId, true);
+        });
+      });
+
+      // Expanded note cards
       this.$notesList.querySelectorAll('.note-card').forEach((card) => {
         const noteId = card.dataset.noteId;
 
         card.addEventListener('click', (e) => {
-          const action = e.target?.dataset?.action;
+          const action = e.target?.closest?.('[data-action]')?.dataset?.action;
+          if (action === 'collapse') {
+            e.stopPropagation();
+            this.collapseNote(noteId);
+            this.renderNotes(this.notes, this.activeNoteId, false);
+            return;
+          }
           if (action === 'delete') {
             e.stopPropagation();
+            this.collapsedIds.delete(noteId);
             this.handlers.onDeleteNote?.(noteId);
             return;
           }

@@ -97,6 +97,15 @@
     activeNoteId = notes[0]?.id || null;
     ui.renderNotes(notes, activeNoteId, false);
     Anchor.reanchorNotes(notes);
+    // Retry re-anchoring as Antigravity SPA finishes rendering the switched conversation
+    [350, 1000, 2200].forEach((delay) => {
+      setTimeout(() => {
+        if (currentConvId === convId && notes.length > 0) {
+          Anchor.reanchorNotes(notes);
+          if (activeNoteId) Anchor.setActiveHighlight(activeNoteId);
+        }
+      }, delay);
+    });
     await refreshStatus();
   }
 
@@ -291,7 +300,7 @@
     true
   );
 
-  // Click on any anchored highlight in the main chat opens and focuses that note
+  // Click on any anchored highlight in the main chat opens, expands, and focuses that note
   document.addEventListener('click', (e) => {
     const mark = e.target?.closest?.('mark.ag-mn-highlight');
     if (!mark) return;
@@ -299,21 +308,26 @@
     if (!noteId) return;
     activeNoteId = noteId;
     Anchor.setActiveHighlight(noteId);
+    ui.expandNote(noteId);
     ui.open();
     ui.renderNotes(notes, activeNoteId, false);
   });
 
-  // Re-anchor highlights when SPA renders new DOM nodes
+  // Re-anchor highlights when SPA renders new DOM nodes or user scrolls virtualized messages
   let reanchorTimer = null;
-  const domObserver = new MutationObserver(() => {
+  function scheduleReanchor(delay = 350) {
     clearTimeout(reanchorTimer);
     reanchorTimer = setTimeout(() => {
       if (notes.length > 0) {
         Anchor.reanchorNotes(notes);
+        if (activeNoteId) Anchor.setActiveHighlight(activeNoteId);
       }
-    }, 500);
-  });
+    }, delay);
+  }
+
+  const domObserver = new MutationObserver(() => scheduleReanchor(400));
   domObserver.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('scroll', () => scheduleReanchor(300), true);
 
   // Detect SPA conversation route changes
   let lastUrl = location.href;
