@@ -1,0 +1,849 @@
+/**
+ * Shadow-DOM isolated UI for Antigravity Margin Notes.
+ * - Auto-adapts to Antigravity's Light / Dark theme and font stack
+ * - Floating "Ask about it" selection pill
+ * - Collapsible right-side drawer with Word-style anchored note cards
+ */
+(() => {
+  const HOST_ROOT_ID = 'ag-margin-notes-root';
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderLightMarkdown(text) {
+    let html = escapeHtml(text);
+    // Fenced code blocks
+    html = html.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
+      return `<pre class="code-block"><code>${code.trim()}</code></pre>`;
+    });
+    // Inline code
+    html = html.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+    // Bold
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    // Line breaks
+    html = html.replace(/\n/g, '<br>');
+    return html;
+  }
+
+  function detectHostTheme() {
+    const bodyStyle = window.getComputedStyle(document.body);
+    const bg = bodyStyle.backgroundColor || '';
+    const match = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    let isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (match) {
+      const r = Number(match[1]);
+      const g = Number(match[2]);
+      const b = Number(match[3]);
+      const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      isDark = luminance < 0.5;
+    }
+    const fontFamily =
+      bodyStyle.fontFamily ||
+      "'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    return { isDark, fontFamily };
+  }
+
+  function getDrawerStyles(fontFamily) {
+    return `
+      :host {
+        --bg-surface: #131314;
+        --bg-panel: #1b1c1d;
+        --bg-card: #242628;
+        --bg-card-hover: #2b2e31;
+        --bg-input: #131314;
+        --border-subtle: rgba(255, 255, 255, 0.10);
+        --border-active: rgba(138, 180, 248, 0.55);
+        --text-primary: #e3e3e3;
+        --text-secondary: #9aa0a6;
+        --text-muted: #757b82;
+        --accent: #8ab4f8;
+        --accent-bg: rgba(138, 180, 248, 0.14);
+        --accent-text: #062e6f;
+        --danger: #f28b82;
+        --success: #81c995;
+        --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+        --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
+        font-family: ${fontFamily};
+        color: var(--text-primary);
+      }
+
+      :host(.theme-light) {
+        --bg-surface: #ffffff;
+        --bg-panel: #f8f9fa;
+        --bg-card: #ffffff;
+        --bg-card-hover: #f1f3f4;
+        --bg-input: #f8f9fa;
+        --border-subtle: rgba(0, 0, 0, 0.09);
+        --border-active: rgba(26, 115, 232, 0.45);
+        --text-primary: #1f1f1f;
+        --text-secondary: #5f6368;
+        --text-muted: #80868b;
+        --accent: #1a73e8;
+        --accent-bg: rgba(26, 115, 232, 0.10);
+        --accent-text: #ffffff;
+        --danger: #d93025;
+        --success: #188038;
+        --shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.12);
+        --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.12);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      /* Floating Ask about it pill */
+      .ask-pill {
+        position: fixed;
+        z-index: 2147483645;
+        display: none;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: var(--bg-card);
+        color: var(--text-primary);
+        border: 1px solid var(--border-subtle);
+        box-shadow: var(--shadow-sm);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        user-select: none;
+        transition: transform 100ms ease, border-color 120ms ease, background 120ms ease;
+      }
+
+      .ask-pill:hover {
+        border-color: var(--accent);
+        background: var(--bg-card-hover);
+        transform: translateY(-1px);
+      }
+
+      .ask-pill svg {
+        width: 14px;
+        height: 14px;
+        color: var(--accent);
+      }
+
+      /* Collapsed edge toggle handle */
+      .edge-toggle {
+        position: fixed;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 2147483640;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 8px;
+        background: var(--bg-panel);
+        color: var(--text-primary);
+        border: 1px solid var(--border-subtle);
+        border-right: none;
+        border-radius: 12px 0 0 12px;
+        box-shadow: var(--shadow-sm);
+        cursor: pointer;
+        transition: background 140ms ease, padding-right 140ms ease;
+      }
+
+      .edge-toggle:hover {
+        background: var(--bg-card-hover);
+        padding-right: 11px;
+      }
+
+      .edge-toggle.hidden {
+        display: none;
+      }
+
+      .edge-badge {
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--accent-bg);
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* Main collapsible right drawer */
+      .drawer {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        bottom: 12px;
+        width: 368px;
+        max-width: calc(100vw - 24px);
+        z-index: 2147483642;
+        background: var(--bg-panel);
+        border: 1px solid var(--border-subtle);
+        border-radius: 16px;
+        box-shadow: var(--shadow-lg);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        transform: translateX(0);
+        opacity: 1;
+        transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease;
+      }
+
+      .drawer.collapsed {
+        transform: translateX(calc(100% + 24px));
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .drawer-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--bg-surface);
+        gap: 8px;
+      }
+
+      .header-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .header-title {
+        font-size: 13.5px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+      }
+
+      .count-pill {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--accent-bg);
+        color: var(--accent);
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .icon-btn {
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 11.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+
+      .icon-btn:hover {
+        background: var(--bg-card-hover);
+        color: var(--text-primary);
+      }
+
+      .icon-btn.active {
+        border-color: var(--border-active);
+        color: var(--accent);
+        background: var(--accent-bg);
+      }
+
+      .status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 14px;
+        font-size: 11.5px;
+        color: var(--text-secondary);
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--bg-panel);
+        gap: 8px;
+      }
+
+      .status-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: var(--text-muted);
+      }
+
+      .dot.ok {
+        background: var(--success);
+      }
+
+      .dot.warn {
+        background: #fbbc04;
+      }
+
+      .notes-list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .notes-list::-webkit-scrollbar {
+        width: 6px;
+      }
+
+      .notes-list::-webkit-scrollbar-thumb {
+        background: var(--border-subtle);
+        border-radius: 3px;
+      }
+
+      .empty-state {
+        margin: auto 0;
+        padding: 28px 18px;
+        text-align: center;
+        color: var(--text-secondary);
+        font-size: 12.5px;
+        line-height: 1.6;
+      }
+
+      .empty-state strong {
+        color: var(--text-primary);
+      }
+
+      /* Individual Note Card */
+      .note-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        transition: border-color 140ms ease, box-shadow 140ms ease;
+      }
+
+      .note-card.active {
+        border-color: var(--border-active);
+      }
+
+      .note-quote-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .note-quote {
+        flex: 1;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text-secondary);
+        border-left: 2.5px solid var(--accent);
+        padding-left: 8px;
+        cursor: pointer;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      .note-quote:hover {
+        color: var(--text-primary);
+      }
+
+      .note-delete {
+        background: transparent;
+        border: none;
+        color: var(--text-muted);
+        cursor: pointer;
+        padding: 2px 4px;
+        border-radius: 6px;
+        font-size: 13px;
+        line-height: 1;
+      }
+
+      .note-delete:hover {
+        color: var(--danger);
+        background: rgba(242, 139, 130, 0.12);
+      }
+
+      .note-messages {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .msg {
+        font-size: 12.5px;
+        line-height: 1.55;
+        word-break: break-word;
+      }
+
+      .msg-user {
+        color: var(--text-primary);
+        font-weight: 500;
+        padding: 6px 9px;
+        border-radius: 8px;
+        background: var(--accent-bg);
+      }
+
+      .msg-assistant {
+        color: var(--text-primary);
+        padding: 2px 2px;
+      }
+
+      .msg-error {
+        color: var(--danger);
+        font-size: 12px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: rgba(242, 139, 130, 0.10);
+      }
+
+      .msg-streaming {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        color: var(--accent);
+      }
+
+      .code-block {
+        margin: 6px 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--bg-input);
+        border: 1px solid var(--border-subtle);
+        overflow-x: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11.5px;
+      }
+
+      .inline-code {
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: var(--bg-input);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11.5px;
+      }
+
+      .note-composer {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .note-textarea {
+        width: 100%;
+        min-height: 54px;
+        max-height: 140px;
+        resize: vertical;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-input);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 12.5px;
+        line-height: 1.45;
+        outline: none;
+      }
+
+      .note-textarea:focus {
+        border-color: var(--accent);
+      }
+
+      .composer-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .hint-text {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .send-btn {
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: none;
+        background: var(--accent);
+        color: var(--accent-text);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 120ms ease;
+      }
+
+      .send-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .toast {
+        position: absolute;
+        bottom: 14px;
+        left: 14px;
+        right: 14px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-active);
+        color: var(--text-primary);
+        font-size: 12px;
+        box-shadow: var(--shadow-sm);
+        display: none;
+      }
+
+      .toast.show {
+        display: block;
+      }
+    `;
+  }
+
+  class MarginDrawerUI {
+    constructor(handlers) {
+      this.handlers = handlers;
+      this.isOpen = false;
+      this.activeNoteId = null;
+      this.notes = [];
+      this.bridgeStatus = { ready: false, mode: 'none' };
+      this.folderStatus = { bound: false, granted: false, name: '' };
+      this.toastTimer = null;
+
+      this._mount();
+    }
+
+    _mount() {
+      let host = document.getElementById(HOST_ROOT_ID);
+      if (host) host.remove();
+
+      host = document.createElement('div');
+      host.id = HOST_ROOT_ID;
+      document.body.appendChild(host);
+
+      this.host = host;
+      this.shadow = host.attachShadow({ mode: 'open' });
+
+      const { isDark, fontFamily } = detectHostTheme();
+      if (!isDark) {
+        this.host.classList.add('theme-light');
+      }
+
+      this.shadow.innerHTML = `
+        <style>${getDrawerStyles(fontFamily)}</style>
+
+        <button class="ask-pill" id="ask-pill" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>Ask about it</span>
+        </button>
+
+        <button class="edge-toggle" id="edge-toggle" type="button" title="打开 Margin Notes 批注侧栏">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span class="edge-badge" id="edge-badge">0</span>
+        </button>
+
+        <aside class="drawer collapsed" id="drawer">
+          <header class="drawer-header">
+            <div class="header-left">
+              <span class="header-title">Margin Notes</span>
+              <span class="count-pill" id="count-pill">0</span>
+            </div>
+            <div class="header-actions">
+              <button class="icon-btn" id="btn-folder" type="button" title="绑定本地项目文件夹同步 .json / .md">
+                <span>目录</span>
+              </button>
+              <button class="icon-btn" id="btn-calibrate" type="button" title="点选绑定网页中的 Side Question 输入框与回答区">
+                <span>校准</span>
+              </button>
+              <button class="icon-btn" id="btn-close" type="button" title="收起侧栏">✕</button>
+            </div>
+          </header>
+
+          <div class="status-bar">
+            <span class="status-item" id="bridge-status">
+              <span class="dot"></span>
+              <span>检测 Side Question...</span>
+            </span>
+            <span class="status-item" id="folder-status">浏览器本地存储</span>
+          </div>
+
+          <div class="notes-list" id="notes-list"></div>
+          <div class="toast" id="toast"></div>
+        </aside>
+      `;
+
+      this.$askPill = this.shadow.getElementById('ask-pill');
+      this.$edgeToggle = this.shadow.getElementById('edge-toggle');
+      this.$edgeBadge = this.shadow.getElementById('edge-badge');
+      this.$drawer = this.shadow.getElementById('drawer');
+      this.$countPill = this.shadow.getElementById('count-pill');
+      this.$notesList = this.shadow.getElementById('notes-list');
+      this.$bridgeStatus = this.shadow.getElementById('bridge-status');
+      this.$folderStatus = this.shadow.getElementById('folder-status');
+      this.$btnFolder = this.shadow.getElementById('btn-folder');
+      this.$btnCalibrate = this.shadow.getElementById('btn-calibrate');
+      this.$btnClose = this.shadow.getElementById('btn-close');
+      this.$toast = this.shadow.getElementById('toast');
+
+      this.$askPill.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      this.$askPill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideAskPill();
+        this.handlers.onAskAboutSelection?.();
+      });
+
+      this.$edgeToggle.addEventListener('click', () => this.open());
+      this.$btnClose.addEventListener('click', () => this.close());
+      this.$btnCalibrate.addEventListener('click', () => this.handlers.onCalibrate?.());
+      this.$btnFolder.addEventListener('click', () => this.handlers.onBindFolder?.());
+    }
+
+    syncTheme() {
+      const { isDark } = detectHostTheme();
+      this.host.classList.toggle('theme-light', !isDark);
+    }
+
+    showAskPill(rect) {
+      const top = Math.max(10, rect.top - 40);
+      const left = Math.min(window.innerWidth - 140, Math.max(12, rect.left + rect.width / 2 - 58));
+      this.$askPill.style.top = `${top}px`;
+      this.$askPill.style.left = `${left}px`;
+      this.$askPill.style.display = 'inline-flex';
+    }
+
+    hideAskPill() {
+      this.$askPill.style.display = 'none';
+    }
+
+    open() {
+      this.isOpen = true;
+      this.syncTheme();
+      this.$drawer.classList.remove('collapsed');
+      this.$edgeToggle.classList.add('hidden');
+    }
+
+    close() {
+      this.isOpen = false;
+      this.$drawer.classList.add('collapsed');
+      this.$edgeToggle.classList.remove('hidden');
+    }
+
+    toggle() {
+      if (this.isOpen) this.close();
+      else this.open();
+    }
+
+    showToast(message, duration = 3000) {
+      this.$toast.textContent = message;
+      this.$toast.classList.add('show');
+      clearTimeout(this.toastTimer);
+      this.toastTimer = setTimeout(() => {
+        this.$toast.classList.remove('show');
+      }, duration);
+    }
+
+    setStatus({ bridgeStatus, folderStatus }) {
+      if (bridgeStatus) this.bridgeStatus = bridgeStatus;
+      if (folderStatus) this.folderStatus = folderStatus;
+
+      const dotClass = this.bridgeStatus.ready ? 'ok' : 'warn';
+      const label = this.bridgeStatus.ready
+        ? this.bridgeStatus.mode === 'calibrated'
+          ? 'Side Question 已校准'
+          : 'Side Question 已连接'
+        : '未检测到 Side Question';
+      this.$bridgeStatus.innerHTML = `<span class="dot ${dotClass}"></span><span>${escapeHtml(
+        label
+      )}</span>`;
+
+      if (this.folderStatus.bound) {
+        this.$folderStatus.textContent = this.folderStatus.granted
+          ? `项目目录: ${this.folderStatus.name}`
+          : `目录待授权: ${this.folderStatus.name}`;
+        this.$btnFolder.classList.toggle('active', this.folderStatus.granted);
+      } else {
+        this.$folderStatus.textContent = '浏览器本地存储';
+        this.$btnFolder.classList.remove('active');
+      }
+    }
+
+    renderNotes(notes, activeNoteId = this.activeNoteId, focusComposer = false) {
+      this.notes = notes;
+      this.activeNoteId = activeNoteId;
+      this.$countPill.textContent = String(notes.length);
+      this.$edgeBadge.textContent = String(notes.length);
+
+      if (notes.length === 0) {
+        this.$notesList.innerHTML = `
+          <div class="empty-state">
+            在左侧长回答中选中任意文字，<br>
+            点击 <strong>Ask about it</strong> 即可在此创建锚定批注。<br><br>
+            请先在页面中打开 <strong>Side Question</strong>（或点右上角「校准」），追问会自动复用主对话上下文与订阅额度。
+          </div>
+        `;
+        return;
+      }
+
+      this.$notesList.innerHTML = notes
+        .map((note) => {
+          const isActive = note.id === this.activeNoteId;
+          const msgsHtml = (note.messages || [])
+            .map((msg) => {
+              if (msg.role === 'user') {
+                return `<div class="msg msg-user">${escapeHtml(msg.text)}</div>`;
+              }
+              if (msg.role === 'error') {
+                return `<div class="msg msg-error">${escapeHtml(msg.text)}</div>`;
+              }
+              return `<div class="msg msg-assistant">${renderLightMarkdown(msg.text)}</div>`;
+            })
+            .join('');
+
+          const streamingHtml = note.isPending
+            ? `<div class="msg-streaming">● 正在通过 Side Question 获取回答...</div>`
+            : '';
+
+          return `
+            <article class="note-card ${isActive ? 'active' : ''}" data-note-id="${escapeHtml(
+            note.id
+          )}">
+              <div class="note-quote-row">
+                <div class="note-quote" data-action="locate" title="点击定位到正文高亮处">
+                  ${escapeHtml(note.quote.exact)}
+                </div>
+                <button class="note-delete" data-action="delete" title="删除此批注">✕</button>
+              </div>
+              <div class="note-messages">
+                ${msgsHtml}
+                ${streamingHtml}
+              </div>
+              ${
+                isActive
+                  ? `
+                <div class="note-composer">
+                  <textarea
+                    class="note-textarea"
+                    data-action="input"
+                    placeholder="针对这段高亮提问… (Enter 发送，Shift+Enter 换行)"
+                    ${note.isPending ? 'disabled' : ''}
+                  ></textarea>
+                  <div class="composer-footer">
+                    <span class="hint-text">复用原生 Side Question</span>
+                    <button class="send-btn" data-action="send" ${
+                      note.isPending ? 'disabled' : ''
+                    }>发送</button>
+                  </div>
+                </div>
+              `
+                  : ''
+              }
+            </article>
+          `;
+        })
+        .join('');
+
+      this._bindNoteEvents(focusComposer);
+    }
+
+    _bindNoteEvents(focusComposer) {
+      this.$notesList.querySelectorAll('.note-card').forEach((card) => {
+        const noteId = card.dataset.noteId;
+
+        card.addEventListener('click', (e) => {
+          const action = e.target?.dataset?.action;
+          if (action === 'delete') {
+            e.stopPropagation();
+            this.handlers.onDeleteNote?.(noteId);
+            return;
+          }
+          if (action === 'locate') {
+            e.stopPropagation();
+            this.handlers.onSelectNote?.(noteId, true);
+            return;
+          }
+          if (noteId !== this.activeNoteId) {
+            this.handlers.onSelectNote?.(noteId, false);
+          }
+        });
+
+        const textarea = card.querySelector('.note-textarea');
+        const sendBtn = card.querySelector('.send-btn');
+
+        const submit = () => {
+          if (!textarea) return;
+          const q = textarea.value.trim();
+          if (!q) return;
+          textarea.value = '';
+          this.handlers.onSubmitQuestion?.(noteId, q);
+        };
+
+        if (textarea) {
+          textarea.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              submit();
+            }
+          });
+          if (focusComposer && noteId === this.activeNoteId) {
+            setTimeout(() => textarea.focus(), 40);
+          }
+        }
+
+        if (sendBtn) {
+          sendBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            submit();
+          });
+        }
+      });
+
+      if (this.activeNoteId) {
+        const activeCard = this.$notesList.querySelector(
+          `.note-card[data-note-id="${CSS.escape(this.activeNoteId)}"]`
+        );
+        if (activeCard) {
+          activeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    }
+  }
+
+  window.__AG_MARGIN_DRAWER_UI__ = MarginDrawerUI;
+})();

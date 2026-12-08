@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "Antigravity Margin Notes",
+  "version": "1.0.0",
+  "description": "在 Antigravity 网页端划词批注提问：复用原生 Side Question，将回答锚定在正文高亮处并支持项目目录持久化。",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://antigravity.google/*",
+    "https://*.antigravity.google/*",
+    "https://antigravity.google.com/*",
+    "https://*.antigravity.google.com/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Antigravity Margin Notes",
+    "default_popup": "src/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://antigravity.google/*",
+        "https://*.antigravity.google/*",
+        "https://antigravity.google.com/*",
+        "https://*.antigravity.google.com/*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
+      ],
+      "css": [
+        "src/content.css"
+      ],
+      "js": [
+        "src/storage.js",
+        "src/anchor.js",
+        "src/side-question-bridge.js",
+        "src/drawer-ui.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

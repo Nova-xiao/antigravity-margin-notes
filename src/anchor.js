@@ -1,0 +1,269 @@
+/**
+ * Highlight Anchoring Engine (TextQuoteSelector).
+ * - Captures exact + prefix + suffix quote metadata from Selection
+ * - Safely wraps cross-node text ranges with <mark class="ag-mn-highlight">
+ * - Re-anchors persisted notes when SPA re-renders or switches conversations
+ */
+(() => {
+  const HIGHLIGHT_CLASS = 'ag-mn-highlight';
+  const PULSE_CLASS = 'ag-mn-highlight-pulse';
+  const ACTIVE_CLASS = 'ag-mn-highlight-active';
+  const HOST_ROOT_ID = 'ag-margin-notes-root';
+
+  function isIgnoredNode(node) {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    if (!el) return true;
+    if (el.closest(`#${HOST_ROOT_ID}`)) return true;
+    if (el.closest('script, style, noscript, textarea, input, select, button, [contenteditable="true"]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function getTextNodesIn(root) {
+    const nodes = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        if (isIgnoredNode(node)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let current;
+    while ((current = walker.nextNode())) {
+      nodes.push(current);
+    }
+    return nodes;
+  }
+
+  function buildFlatTextIndex(root = document.body) {
+    const textNodes = getTextNodesIn(root);
+    let fullText = '';
+    const segments = [];
+    for (const node of textNodes) {
+      const start = fullText.length;
+      const val = node.nodeValue;
+      fullText += val;
+      segments.push({ node, start, end: fullText.length });
+    }
+    return { fullText, segments };
+  }
+
+  function wrapRangeOffsets(segments, startOffset, endOffset, noteId) {
+    const createdMarks = [];
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg.end <= startOffset) continue;
+      if (seg.start >= endOffset) break;
+
+      const localStart = Math.max(0, startOffset - seg.start);
+      const localEnd = Math.min(seg.node.nodeValue.length, endOffset - seg.start);
+      if (localEnd <= localStart) continue;
+
+      const textNode = seg.node;
+      // Avoid double-wrapping if already inside the same note mark
+      if (textNode.parentElement?.closest(`mark.${HIGHLIGHT_CLASS}[data-ag-mn-id="${noteId}"]`)) {
+        continue;
+      }
+
+      try {
+        let targetNode = textNode;
+        if (localStart > 0) {
+          targetNode = targetNode.splitText(localStart);
+        }
+        if (localEnd - localStart < targetNode.nodeValue.length) {
+          targetNode.splitText(localEnd - localStart);
+        }
+        const mark = document.createElement('mark');
+        mark.className = HIGHLIGHT_CLASS;
+        mark.dataset.agMnId = noteId;
+        mark.title = '点击查看批注';
+        targetNode.parentNode.insertBefore(mark, targetNode);
+        mark.appendChild(targetNode);
+        createdMarks.push(mark);
+      } catch (err) {
+        console.warn('[MarginNotes] Failed wrapping text node:', err);
+      }
+    }
+    return createdMarks;
+  }
+
+  function locateQuoteOffset(fullText, quote) {
+    const exact = quote?.exact;
+    if (!exact) return -1;
+
+    const prefix = quote.prefix || '';
+    const suffix = quote.suffix || '';
+
+    // 1. Try exact match with prefix + suffix
+    if (prefix || suffix) {
+      const combined = prefix + exact + suffix;
+      const idx = fullText.indexOf(combined);
+      if (idx !== -1) return idx + prefix.length;
+    }
+
+    // 2. Try prefix + exact
+    if (prefix) {
+      const idx = fullText.indexOf(prefix + exact);
+      if (idx !== -1) return idx + prefix.length;
+    }
+
+    // 3. Try exact + suffix
+    if (suffix) {
+      const idx = fullText.indexOf(exact + suffix);
+      if (idx !== -1) return idx;
+    }
+
+    // 4. Fallback to first exact match
+    return fullText.indexOf(exact);
+  }
+
+  const MarginAnchor = {
+    captureSelection() {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+
+      const range = sel.getRangeAt(0);
+      if (isIgnoredNode(range.commonAncestorContainer)) return null;
+
+      const exact = sel.toString().trim();
+      if (!exact || exact.length < 2) return null;
+
+      const rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+
+      // Build surrounding prefix/suffix context from ancestor block
+      const blockEl =
+        (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement
+        )?.closest('article, [role="article"], main, section, div') || document.body;
+
+      const blockText = blockEl.textContent || '';
+      const foundIdx = blockText.indexOf(exact);
+      const prefix = foundIdx > 0 ? blockText.slice(Math.max(0, foundIdx - 40), foundIdx) : '';
+      const suffix =
+        foundIdx !== -1
+          ? blockText.slice(foundIdx + exact.length, foundIdx + exact.length + 40)
+          : '';
+
+      return {
+        quote: { exact, prefix, suffix },
+        rect: {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          height: rect.height,
+        },
+        range: range.cloneRange(),
+      };
+    },
+
+    highlightRange(range, noteId) {
+      if (!range) return false;
+      const root =
+        range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+      if (!root) return false;
+
+      const textNodes = getTextNodesIn(root);
+      const created = [];
+      for (const node of textNodes) {
+        if (!range.intersectsNode(node)) continue;
+        const localStart = node === range.startContainer ? range.startOffset : 0;
+        const localEnd =
+          node === range.endContainer ? range.endOffset : node.nodeValue.length;
+        if (localEnd <= localStart) continue;
+
+        try {
+          let target = node;
+          if (localStart > 0) {
+            target = target.splitText(localStart);
+          }
+          if (localEnd - localStart < target.nodeValue.length) {
+            target.splitText(localEnd - localStart);
+          }
+          const mark = document.createElement('mark');
+          mark.className = HIGHLIGHT_CLASS;
+          mark.dataset.agMnId = noteId;
+          mark.title = '点击查看批注';
+          target.parentNode.insertBefore(mark, target);
+          mark.appendChild(target);
+          created.push(mark);
+        } catch (err) {
+          console.warn('[MarginNotes] highlightRange error:', err);
+        }
+      }
+      return created.length > 0;
+    },
+
+    reanchorNotes(notes) {
+      if (!Array.isArray(notes) || notes.length === 0) return;
+
+      const missing = notes.filter(
+        (n) => !document.querySelector(`mark.${HIGHLIGHT_CLASS}[data-ag-mn-id="${n.id}"]`)
+      );
+      if (missing.length === 0) return;
+
+      const { fullText, segments } = buildFlatTextIndex(document.body);
+      if (!fullText) return;
+
+      for (const note of missing) {
+        const startOffset = locateQuoteOffset(fullText, note.quote);
+        if (startOffset === -1) continue;
+        const endOffset = startOffset + note.quote.exact.length;
+        wrapRangeOffsets(segments, startOffset, endOffset, note.id);
+      }
+    },
+
+    removeHighlight(noteId) {
+      const marks = document.querySelectorAll(
+        `mark.${HIGHLIGHT_CLASS}[data-ag-mn-id="${noteId}"]`
+      );
+      marks.forEach((mark) => {
+        const parent = mark.parentNode;
+        if (!parent) return;
+        while (mark.firstChild) {
+          parent.insertBefore(mark.firstChild, mark);
+        }
+        parent.removeChild(mark);
+        parent.normalize();
+      });
+    },
+
+    setActiveHighlight(noteId) {
+      document
+        .querySelectorAll(`mark.${ACTIVE_CLASS}`)
+        .forEach((el) => el.classList.remove(ACTIVE_CLASS));
+      if (!noteId) return;
+      document
+        .querySelectorAll(`mark.${HIGHLIGHT_CLASS}[data-ag-mn-id="${noteId}"]`)
+        .forEach((el) => el.classList.add(ACTIVE_CLASS));
+    },
+
+    scrollToNote(noteId) {
+      const firstMark = document.querySelector(
+        `mark.${HIGHLIGHT_CLASS}[data-ag-mn-id="${noteId}"]`
+      );
+      if (!firstMark) return false;
+
+      firstMark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const allMarks = document.querySelectorAll(
+        `mark.${HIGHLIGHT_CLASS}[data-ag-mn-id="${noteId}"]`
+      );
+      allMarks.forEach((m) => {
+        m.classList.remove(PULSE_CLASS);
+        // Trigger reflow
+        void m.offsetWidth;
+        m.classList.add(PULSE_CLASS);
+        setTimeout(() => m.classList.remove(PULSE_CLASS), 1600);
+      });
+      return true;
+    },
+  };
+
+  window.__AG_MARGIN_ANCHOR__ = MarginAnchor;
+})();

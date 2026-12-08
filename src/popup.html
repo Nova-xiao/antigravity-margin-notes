@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 260px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #1b1c1d;
+      color: #e3e3e3;
+      font-size: 13px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    p {
+      margin: 0 0 10px;
+      font-size: 12px;
+      color: #9aa0a6;
+      line-height: 1.5;
+    }
+    .status {
+      margin: 0 0 12px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: #242628;
+      color: #c4c7c5;
+      font-size: 11.5px;
+      word-break: break-all;
+    }
+    .status.err {
+      color: #f28b82;
+    }
+    button {
+      width: 100%;
+      padding: 8px 12px;
+      border: none;
+      border-radius: 999px;
+      background: #8ab4f8;
+      color: #062e6f;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      opacity: 0.92;
+    }
+  </style>
+</head>
+<body>
+  <h1>Antigravity Margin Notes</h1>
+  <p>在长回答中划词，点击 Ask about it 即可通过原生 Side Question 发起锚定批注。</p>
+  <div id="status" class="status">正在检测当前标签页...</div>
+  <button id="toggle-btn" type="button">展开 / 收起批注侧栏</button>
+  <script src="popup.js"></script>
+</body>
+</html>

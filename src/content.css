@@ -1,0 +1,36 @@
+/* Minimal, non-invasive host-page styles for anchored highlights */
+mark.ag-mn-highlight {
+  background-color: rgba(138, 180, 248, 0.22);
+  color: inherit;
+  border-bottom: 1.5px solid rgba(138, 180, 248, 0.72);
+  border-radius: 3px;
+  padding: 0 1px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+mark.ag-mn-highlight:hover {
+  background-color: rgba(138, 180, 248, 0.36);
+  border-bottom-color: #8ab4f8;
+}
+
+mark.ag-mn-highlight.ag-mn-highlight-active {
+  background-color: rgba(138, 180, 248, 0.40);
+  border-bottom: 2px solid #8ab4f8;
+}
+
+@keyframes ag-mn-pulse-kf {
+  0% {
+    box-shadow: 0 0 0 0 rgba(138, 180, 248, 0.75);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(138, 180, 248, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(138, 180, 248, 0);
+  }
+}
+
+mark.ag-mn-highlight.ag-mn-highlight-pulse {
+  animation: ag-mn-pulse-kf 1.2s ease-out;
+}
