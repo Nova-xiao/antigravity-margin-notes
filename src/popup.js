@@ -33,13 +33,13 @@ async function ensureInjectedAndToggle(tabId) {
     await chrome.tabs.sendMessage(tabId, { type: 'AG_MN_TOGGLE_DRAWER' });
     return true;
   } catch {
-    // Content script not injected yet (e.g., tab not refreshed or different host) — inject on demand
+    // Content script not injected yet — inject into all frames (including Antigravity app iframe)
     await chrome.scripting.insertCSS({
-      target: { tabId },
+      target: { tabId, allFrames: true },
       files: ['src/content.css'],
     });
     await chrome.scripting.executeScript({
-      target: { tabId },
+      target: { tabId, allFrames: true },
       files: CONTENT_FILES,
     });
     await chrome.tabs.sendMessage(tabId, { type: 'AG_MN_TOGGLE_DRAWER' });

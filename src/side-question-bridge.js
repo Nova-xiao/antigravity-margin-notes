@@ -551,16 +551,31 @@
         alignItems: 'center',
         gap: '10px',
       });
+      const bannerText = document.createElement('span');
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = '退出';
+      Object.assign(cancelBtn.style, {
+        border: '1px solid rgba(255,255,255,0.2)',
+        background: 'rgba(255,255,255,0.08)',
+        color: '#e3e3e3',
+        borderRadius: '999px',
+        padding: '3px 10px',
+        fontSize: '12px',
+        cursor: 'pointer',
+      });
+      banner.appendChild(bannerText);
+      banner.appendChild(cancelBtn);
       document.body.appendChild(banner);
 
       const updateBanner = () => {
         if (step === 1) {
-          banner.textContent =
-            '步骤 1/3：请点击「打开 Side Question」的按钮（如果已打开可按 S 跳过，Esc 取消）';
+          bannerText.textContent =
+            '步骤 1/3：请点击「打开 Side Question」的按钮（如已打开按 S 跳过）';
         } else if (step === 2) {
-          banner.textContent = '步骤 2/3：请点击 Side Question 的输入框（Esc 取消）';
+          bannerText.textContent = '步骤 2/3：请点击 Side Question 的输入框';
         } else {
-          banner.textContent = '步骤 3/3：请点击 Side Question 的回答显示区域（Esc 取消）';
+          bannerText.textContent = '步骤 3/3：请点击 Side Question 的回答显示区域';
         }
         if (typeof onStep === 'function') onStep(step);
       };
@@ -574,9 +589,16 @@
         banner.remove();
       };
 
+      cancelBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        cleanup();
+        if (typeof onCancel === 'function') onCancel();
+      });
+
       const onMouseMove = (e) => {
         const target = e.target;
-        if (!target || target.closest(`#${HOST_ROOT_ID}`) || target.id === 'ag-mn-calibrator-banner') {
+        if (!target || target.closest(`#${HOST_ROOT_ID}`) || target.closest('#ag-mn-calibrator-banner')) {
           overlay.style.display = 'none';
           return;
         }
@@ -590,7 +612,7 @@
 
       const onClick = async (e) => {
         const target = e.target;
-        if (!target || target.closest(`#${HOST_ROOT_ID}`) || target.id === 'ag-mn-calibrator-banner') {
+        if (!target || target.closest(`#${HOST_ROOT_ID}`) || target.closest('#ag-mn-calibrator-banner')) {
           return;
         }
 

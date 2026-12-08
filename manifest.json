@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Antigravity Margin Notes",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "在 Antigravity 网页端划词批注提问：复用原生 Side Question，将回答锚定在正文高亮处并支持项目目录持久化。",
   "permissions": [
     "storage",
@@ -9,6 +9,8 @@
     "scripting"
   ],
   "host_permissions": [
+    "https://antigravity.static.usercontent.goog/*",
+    "https://*.usercontent.goog/*",
     "https://antigravity.google/*",
     "https://*.antigravity.google/*",
     "https://antigravity.google.com/*",
@@ -33,13 +35,11 @@
   "content_scripts": [
     {
       "matches": [
-        "https://antigravity.google/*",
-        "https://*.antigravity.google/*",
-        "https://antigravity.google.com/*",
-        "https://*.antigravity.google.com/*",
+        "https://antigravity.static.usercontent.goog/*",
         "http://localhost:*/*",
         "http://127.0.0.1:*/*"
       ],
+      "all_frames": true,
       "css": [
         "src/content.css"
       ],
