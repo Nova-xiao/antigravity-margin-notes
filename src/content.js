@@ -1,5 +1,8 @@
 /**
- * Main Content Script Orchestrator for Antigravity Margin Notes.
+ * Main Content Script Orchestrator for Antigravity Margin Notes (v2.0.0).
+ * - Zero mutation of Antigravity's native UI (no Side Question panel opening/flicker)
+ * - Delegates all Q&A to background.js -> Native Messaging host (agy CLI)
+ * - Survives conversation switching seamlessly (in-flight & completed replies persist per convId)
  */
 (() => {
   if (window.__AG_MARGIN_NOTES_INITIALIZED__) return;
@@ -7,15 +10,31 @@
 
   const Storage = window.__AG_MARGIN_STORAGE__;
   const Anchor = window.__AG_MARGIN_ANCHOR__;
-  const Bridge = window.__AG_SIDE_QUESTION_BRIDGE__;
   const DrawerUI = window.__AG_MARGIN_DRAWER_UI__;
 
-  if (!Storage || !Anchor || !Bridge || !DrawerUI) return;
+  if (!Storage || !Anchor || !DrawerUI) return;
 
   let currentConvId = Storage.getConversationId();
   let notes = [];
   let activeNoteId = null;
   let pendingSelection = null;
+
+  /**
+   * Extracts visible main conversation text as a fallback context in case
+   * the local transcript.jsonl is not present on this machine.
+   */
+  function extractPageContext(maxChars = 16000) {
+    const mainEl = document.querySelector('main') || document.body;
+    if (!mainEl) return '';
+    const clone = mainEl.cloneNode(true);
+    clone
+      .querySelectorAll('#ag-margin-notes-root, nav, aside, script, style, [aria-label="Message input"]')
+      .forEach((el) => el.remove());
+    const text = (clone.innerText || clone.textContent || '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    return text.length > maxChars ? text.slice(-maxChars) : text;
+  }
 
   const ui = new DrawerUI({
     onAskAboutSelection: () => handleCreateNoteFromSelection(),
@@ -44,21 +63,37 @@
   });
 
   async function persistNotes() {
-    const cleanNotes = notes.map(({ isPending, ...rest }) => rest);
+    const cleanNotes = notes.map(({ streamingText, ...rest }) => rest);
     await Storage.saveNotes(currentConvId, cleanNotes);
   }
 
   async function refreshStatus() {
-    const [bridgeStatus, folderStatus] = await Promise.all([
-      Bridge.getStatus(),
+    const [hostStatus, folderStatus] = await Promise.all([
+      chrome.runtime.sendMessage({ type: 'AG_MN_PING_HOST' }).catch(() => ({
+        ok: false,
+        hostInstalled: false,
+        hasAgy: false,
+      })),
       Storage.getProjectFolderStatus(),
     ]);
-    ui.setStatus({ bridgeStatus, folderStatus });
+    ui.setStatus({ hostStatus, folderStatus });
   }
 
   async function loadConversation(convId) {
     currentConvId = convId;
-    notes = await Storage.loadNotes(convId);
+    const [loadedNotes, inflightRes] = await Promise.all([
+      Storage.loadNotes(convId),
+      chrome.runtime.sendMessage({ type: 'AG_MN_GET_INFLIGHT', convId }).catch(() => ({ active: {} })),
+    ]);
+
+    const activeMap = inflightRes?.active || {};
+    notes = loadedNotes.map((n) => {
+      if (activeMap[n.id]) {
+        return { ...n, isPending: true, streamingText: activeMap[n.id].partialText || '' };
+      }
+      return { ...n, isPending: false, streamingText: '' };
+    });
+
     activeNoteId = notes[0]?.id || null;
     ui.renderNotes(notes, activeNoteId, false);
     Anchor.reanchorNotes(notes);
@@ -77,6 +112,7 @@
       quote,
       messages: [],
       isPending: false,
+      streamingText: '',
     };
 
     Anchor.highlightRange(range, noteId);
@@ -96,73 +132,63 @@
     const note = notes.find((n) => n.id === noteId);
     if (!note || note.isPending) return;
 
+    const originConvId = currentConvId;
     const priorHistory = [...(note.messages || [])];
     note.messages = [...priorHistory, { role: 'user', text: question, ts: Date.now() }];
     note.isPending = true;
+    note.streamingText = '';
+
+    // Persist immediately BEFORE firing async request so switching conversations never loses it
+    await persistNotes();
     ui.renderNotes(notes, activeNoteId, false);
 
-    // Reserve an assistant message slot for live streaming updates
-    let streamMsg = null;
+    const pageContext = extractPageContext();
 
     try {
-      const finalReply = await Bridge.ask({
+      const res = await chrome.runtime.sendMessage({
+        type: 'AG_MN_ASK',
+        convId: originConvId,
+        noteId,
+        url: location.href,
         quoteText: note.quote.exact,
         question,
         history: priorHistory,
-        onStream: (partial) => {
-          if (!streamMsg) {
-            streamMsg = { role: 'assistant', text: partial, ts: Date.now() };
-            note.messages.push(streamMsg);
-          } else {
-            streamMsg.text = partial;
-          }
-          ui.renderNotes(notes, activeNoteId, false);
-        },
+        pageContext,
       });
 
-      if (!streamMsg) {
-        note.messages.push({ role: 'assistant', text: finalReply, ts: Date.now() });
-      } else {
-        streamMsg.text = finalReply;
+      if (!res?.ok) {
+        if (currentConvId === originConvId) {
+          await loadConversation(originConvId);
+        }
       }
     } catch (err) {
+      note.isPending = false;
       note.messages.push({
         role: 'error',
-        text: err?.message || '通过 Side Question 获取回答失败',
+        text: err?.message || '无法连接到后台服务',
         ts: Date.now(),
       });
-    } finally {
-      note.isPending = false;
-      await persistNotes();
-      ui.renderNotes(notes, activeNoteId, true);
-      await refreshStatus();
+      if (currentConvId === originConvId) {
+        await persistNotes();
+        ui.renderNotes(notes, activeNoteId, true);
+      }
     }
   }
 
   async function handleBindFolder() {
-    const status = await Storage.getProjectFolderStatus();
     try {
-      if (status.bound && !status.granted) {
-        const ok = await Storage.reauthorizeProjectFolder();
-        if (ok) {
-          await persistNotes();
-          await refreshStatus();
-          ui.showToast(`已恢复项目目录同步：${status.name}`);
-          return;
-        }
-      }
       const folderName = await Storage.bindProjectFolder();
       await persistNotes();
       await refreshStatus();
-      ui.showToast(`已绑定项目目录：${folderName}（将同步 .json 与 .md）`);
+      ui.showToast(`已绑定本地目录：${folderName}（自动同步 .json 与 .md）`);
     } catch (err) {
       if (err?.name !== 'AbortError') {
-        ui.showToast(err?.message || '绑定目录失败');
+        ui.showToast(err?.message || '绑定目录失败', 4500);
       }
     }
   }
 
-  // Selection listener for floating "Ask about it" pill (capture phase so host app cannot swallow it)
+  // Selection listener for floating "Ask about it" pill
   let selectionTimer = null;
   function scheduleSelectionCheck() {
     clearTimeout(selectionTimer);
@@ -197,7 +223,9 @@
     for (const node of path) {
       if (node?.id === 'ag-margin-notes-root') return true;
     }
-    return Boolean(e.target?.id === 'ag-margin-notes-root' || e.target?.closest?.('#ag-margin-notes-root'));
+    return Boolean(
+      e.target?.id === 'ag-margin-notes-root' || e.target?.closest?.('#ag-margin-notes-root')
+    );
   }
 
   function isEventOnHighlight(e) {
@@ -227,7 +255,6 @@
     true
   );
 
-  // Smart auto-collapse when single-clicking on the Antigravity page outside the drawer
   window.addEventListener(
     'pointerup',
     (e) => {
@@ -238,14 +265,11 @@
       if (down?.insideHost || isEventInsideHost(e)) return;
       if (isEventOnHighlight(e)) return;
 
-      // Ignore drag-to-select gestures
       if (down) {
         const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
         if (dist > 8) return;
       }
 
-      // Check shortly after pointerup so double-click word selection can settle,
-      // while stale selections from earlier don't block single-click collapse
       setTimeout(() => {
         if (!ui.isOpen) return;
         const curSel = (window.getSelection()?.toString() || '').trim();
@@ -260,24 +284,12 @@
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape' && ui.isOpen && !document.getElementById('ag-mn-calibrator-banner')) {
+      if (e.key === 'Escape' && ui.isOpen) {
         ui.close();
       }
     },
     true
   );
-
-  // If the Antigravity chat canvas is rendered inside an iframe, clicking inside it blurs the top window
-  window.addEventListener('blur', () => {
-    if (!ui.isOpen) return;
-    setTimeout(() => {
-      if (!ui.isOpen) return;
-      const activeTag = document.activeElement?.tagName;
-      if (activeTag === 'IFRAME' || activeTag === 'WEBVIEW') {
-        ui.close();
-      }
-    }, 0);
-  });
 
   // Click on any anchored highlight in the main chat opens and focuses that note
   document.addEventListener('click', (e) => {
@@ -313,22 +325,39 @@
         loadConversation(nextConvId);
       }
     }
-  }, 800);
+  }, 600);
 
-  // Periodically refresh Side Question detection status while drawer is open
-  setInterval(() => {
-    if (ui.isOpen) {
-      refreshStatus();
-    }
-  }, 3500);
-
-  // Listen for toggle command from popup
+  // Listen for background streaming updates & popup toggle commands
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'AG_MN_TOGGLE_DRAWER') {
       ui.toggle();
       sendResponse({ ok: true, isOpen: ui.isOpen });
-    } else if (msg?.type === 'AG_MN_GET_STATE') {
+      return;
+    }
+
+    if (msg?.type === 'AG_MN_GET_STATE') {
       sendResponse({ ok: true, count: notes.length, convId: currentConvId });
+      return;
+    }
+
+    if (msg?.type === 'AG_MN_STREAM_UPDATE') {
+      if (msg.convId !== currentConvId) return;
+      if (msg.done) {
+        // Reload authoritative persisted notes from storage
+        loadConversation(currentConvId).then(() => {
+          if (msg.noteId) {
+            activeNoteId = msg.noteId;
+            ui.renderNotes(notes, activeNoteId, true);
+          }
+        });
+      } else {
+        const note = notes.find((n) => n.id === msg.noteId);
+        if (note) {
+          note.isPending = true;
+          note.streamingText = msg.partialText || '';
+          ui.renderNotes(notes, activeNoteId, false);
+        }
+      }
     }
   });
 

@@ -699,23 +699,28 @@
       }, duration);
     }
 
-    setStatus({ bridgeStatus, folderStatus }) {
-      if (bridgeStatus) this.bridgeStatus = bridgeStatus;
+    setStatus({ hostStatus, folderStatus }) {
+      if (hostStatus) this.hostStatus = hostStatus;
       if (folderStatus) this.folderStatus = folderStatus;
 
-      const dotClass = this.bridgeStatus.ready ? 'ok' : 'warn';
-      const label = this.bridgeStatus.ready
-        ? '已就绪（自动代理 Side Question）'
-        : '请先打开一个对话';
+      const hs = this.hostStatus || {};
+      let dotClass = 'warn';
+      let label = '待注册本地桥接（点扩展图标查看）';
+      if (hs.hostInstalled && hs.hasAgy) {
+        dotClass = 'ok';
+        label = '已就绪（本地 agy 自动代理）';
+      } else if (hs.hostInstalled && !hs.hasAgy) {
+        dotClass = 'warn';
+        label = '未检测到 agy CLI';
+      }
+
       this.$bridgeStatus.innerHTML = `<span class="dot ${dotClass}"></span><span>${escapeHtml(
         label
       )}</span>`;
 
       if (this.folderStatus.bound) {
-        this.$folderStatus.textContent = this.folderStatus.granted
-          ? `项目目录: ${this.folderStatus.name}`
-          : `目录待授权: ${this.folderStatus.name}`;
-        this.$btnFolder.classList.toggle('active', this.folderStatus.granted);
+        this.$folderStatus.textContent = `目录: ${this.folderStatus.name}`;
+        this.$btnFolder.classList.add('active');
       } else {
         this.$folderStatus.textContent = '浏览器本地存储';
         this.$btnFolder.classList.remove('active');
@@ -733,7 +738,7 @@
           <div class="empty-state">
             在左侧长回答中选中任意文字，<br>
             点击 <strong>Ask about it</strong> 即可在此创建锚定批注。<br><br>
-            无需手动打开原生 Side Question，提问时会自动在后台代发并回传回答。
+            完全不改动原生界面，通过本地 <strong>agy CLI</strong> 自动携带完整主对话上下文回答。
           </div>
         `;
         return;
@@ -755,7 +760,9 @@
             .join('');
 
           const streamingHtml = note.isPending
-            ? `<div class="msg-streaming">● 正在通过 Side Question 获取回答...</div>`
+            ? note.streamingText
+              ? `<div class="msg msg-assistant">${renderLightMarkdown(note.streamingText)}</div><div class="msg-streaming">● 正在流式生成...</div>`
+              : `<div class="msg-streaming">● 正在通过本地 agy 生成回答（可放心切换对话）...</div>`
             : '';
 
           return `
@@ -783,7 +790,7 @@
                     ${note.isPending ? 'disabled' : ''}
                   ></textarea>
                   <div class="composer-footer">
-                    <span class="hint-text">复用原生 Side Question</span>
+                    <span class="hint-text">本地 agy · 带完整主对话上下文</span>
                     <button class="send-btn" data-action="send" ${
                       note.isPending ? 'disabled' : ''
                     }>发送</button>

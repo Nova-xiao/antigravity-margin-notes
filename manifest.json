@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Antigravity Margin Notes",
-  "version": "1.2.1",
-  "description": "在 Antigravity 网页端划词批注提问：复用原生 Side Question，将回答锚定在正文高亮处并支持项目目录持久化。",
+  "version": "2.0.0",
+  "description": "在 Antigravity 网页端划词批注提问：通过 Native Messaging 自动调用本地 agy CLI（零前端干扰、带完整主对话上下文）并支持本地项目目录同步。",
   "permissions": [
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://antigravity.static.usercontent.goog/*",
@@ -18,6 +19,9 @@
     "http://localhost:*/*",
     "http://127.0.0.1:*/*"
   ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -46,7 +50,6 @@
       "js": [
         "src/storage.js",
         "src/anchor.js",
-        "src/side-question-bridge.js",
         "src/drawer-ui.js",
         "src/content.js"
       ],
