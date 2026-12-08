@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Antigravity Margin Notes",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "在 Antigravity 网页端划词批注提问：复用原生 Side Question，将回答锚定在正文高亮处并支持项目目录持久化。",
   "permissions": [
     "storage",

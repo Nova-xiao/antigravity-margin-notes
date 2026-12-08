@@ -173,19 +173,20 @@
         justify-content: center;
       }
 
-      /* Main collapsible right drawer */
+      /* Main collapsible right drawer — docked cleanly like native Side Question */
       .drawer {
         position: fixed;
-        top: 12px;
-        right: 12px;
-        bottom: 12px;
-        width: 368px;
-        max-width: calc(100vw - 24px);
+        top: var(--ag-top-offset, 44px);
+        right: 0;
+        bottom: 0;
+        width: 380px;
+        max-width: 100vw;
         z-index: 2147483642;
         background: var(--bg-panel);
-        border: 1px solid var(--border-subtle);
-        border-radius: 16px;
-        box-shadow: var(--shadow-lg);
+        border-top: 1px solid var(--border-subtle);
+        border-left: 1px solid var(--border-subtle);
+        border-radius: 0;
+        box-shadow: -4px 0 24px rgba(0, 0, 0, 0.22);
         display: flex;
         flex-direction: column;
         overflow: hidden;
@@ -195,7 +196,7 @@
       }
 
       .drawer.collapsed {
-        transform: translateX(calc(100% + 24px));
+        transform: translateX(100%);
         opacity: 0;
         pointer-events: none;
       }
@@ -628,18 +629,42 @@
       this.$edgeToggle.addEventListener('click', () => this.open());
       this.$btnClose.addEventListener('click', () => this.close());
       this.$btnFolder.addEventListener('click', () => this.handlers.onBindFolder?.());
+
+      this.syncTheme();
     }
 
     syncTheme() {
       const { isDark } = detectHostTheme();
       this.host.classList.toggle('theme-light', !isDark);
+
+      // Measure native titlebar bottom so the drawer docks seamlessly right below it
+      const titlebarBtn =
+        document.querySelector('[data-testid="toggle-aux-sidebar"]') ||
+        document.querySelector('[data-testid="toggle-overview-panel"]') ||
+        document.querySelector('[data-testid="titlebar-more-actions"]');
+      if (titlebarBtn) {
+        const b = titlebarBtn.getBoundingClientRect().bottom;
+        if (b > 20 && b < 100) {
+          this.host.style.setProperty('--ag-top-offset', `${Math.round(b + 6)}px`);
+        }
+      }
     }
 
     showAskPill(rect) {
-      const top = Math.max(10, rect.top - 40);
-      const left = Math.min(window.innerWidth - 140, Math.max(12, rect.left + rect.width / 2 - 58));
-      this.$askPill.style.top = `${top}px`;
-      this.$askPill.style.left = `${left}px`;
+      const pillWidth = 124;
+      const pillHeight = 32;
+      const topOffset = parseInt(this.host.style.getPropertyValue('--ag-top-offset') || '48', 10);
+      // Prefer placing just above the selection; if too close to titlebar, place just below it
+      let top = rect.top - pillHeight - 8;
+      if (top < topOffset + 4) {
+        top = Math.min(window.innerHeight - pillHeight - 12, rect.bottom + 8);
+      }
+      const left = Math.min(
+        window.innerWidth - pillWidth - 12,
+        Math.max(12, rect.left + rect.width / 2 - pillWidth / 2)
+      );
+      this.$askPill.style.top = `${Math.round(top)}px`;
+      this.$askPill.style.left = `${Math.round(left)}px`;
       this.$askPill.style.display = 'inline-flex';
     }
 

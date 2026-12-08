@@ -129,7 +129,15 @@
       const exact = sel.toString().trim();
       if (!exact || exact.length < 2) return null;
 
-      const rect = range.getBoundingClientRect();
+      // For multi-line selections, anchor the floating pill near the last selected line
+      // so it stays close to the user's cursor rather than jumping to the top of a paragraph
+      const clientRects = Array.from(range.getClientRects()).filter(
+        (r) => r.width > 0 && r.height > 0
+      );
+      const rect =
+        clientRects.length > 0
+          ? clientRects[clientRects.length - 1]
+          : range.getBoundingClientRect();
       if (!rect || (rect.width === 0 && rect.height === 0)) return null;
 
       // Build surrounding prefix/suffix context from ancestor block
