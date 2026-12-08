@@ -282,6 +282,18 @@
     true
   );
 
+  // If the Antigravity chat canvas is rendered inside an iframe, clicking inside it blurs the top window
+  window.addEventListener('blur', () => {
+    if (!ui.isOpen) return;
+    setTimeout(() => {
+      if (!ui.isOpen) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'IFRAME' || activeTag === 'WEBVIEW') {
+        ui.close();
+      }
+    }, 0);
+  });
+
   // Click on any anchored highlight in the main chat opens and focuses that note
   document.addEventListener('click', (e) => {
     const mark = e.target?.closest?.('mark.ag-mn-highlight');
