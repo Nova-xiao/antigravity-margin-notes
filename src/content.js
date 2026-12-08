@@ -205,37 +205,79 @@
     true
   );
 
-  let pointerDownPos = null;
+  let pointerDownInfo = null;
 
-  document.addEventListener(
-    'mousedown',
+  function isEventInsideHost(e) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    for (const node of path) {
+      if (node?.id === 'ag-margin-notes-root') return true;
+    }
+    return Boolean(e.target?.id === 'ag-margin-notes-root' || e.target?.closest?.('#ag-margin-notes-root'));
+  }
+
+  function isEventOnHighlight(e) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    for (const node of path) {
+      if (node?.classList?.contains?.('ag-mn-highlight')) return true;
+    }
+    return Boolean(e.target?.closest?.('mark.ag-mn-highlight'));
+  }
+
+  window.addEventListener(
+    'pointerdown',
     (e) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
-      if (e.target?.id === 'ag-margin-notes-root') return;
-      ui.hideAskPill();
+      if (!e.isTrusted) return;
+      const insideHost = isEventInsideHost(e);
+      pointerDownInfo = {
+        x: e.clientX,
+        y: e.clientY,
+        button: e.button,
+        insideHost,
+        prevSel: (window.getSelection()?.toString() || '').trim(),
+      };
+      if (!insideHost) {
+        ui.hideAskPill();
+      }
     },
     true
   );
 
-  // Smart auto-collapse when clicking once on the Antigravity page outside the drawer
-  document.addEventListener(
-    'click',
+  // Smart auto-collapse when single-clicking on the Antigravity page outside the drawer
+  window.addEventListener(
+    'pointerup',
     (e) => {
+      const down = pointerDownInfo;
+      pointerDownInfo = null;
       if (!ui.isOpen || !e.isTrusted) return;
-      if (e.target?.id === 'ag-margin-notes-root' || e.target?.closest?.('#ag-margin-notes-root')) {
-        return;
-      }
-      if (e.target?.closest?.('mark.ag-mn-highlight')) return;
+      if (e.button !== 0) return;
+      if (down?.insideHost || isEventInsideHost(e)) return;
+      if (isEventOnHighlight(e)) return;
 
-      // Ignore drag-to-select gestures so selecting text doesn't abruptly collapse the drawer
-      if (pointerDownPos) {
-        const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-        if (dist > 6) return;
+      // Ignore drag-to-select gestures
+      if (down) {
+        const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+        if (dist > 8) return;
       }
-      const selText = window.getSelection()?.toString().trim();
-      if (selText && selText.length >= 2) return;
 
-      ui.close();
+      // Check shortly after pointerup so double-click word selection can settle,
+      // while stale selections from earlier don't block single-click collapse
+      setTimeout(() => {
+        if (!ui.isOpen) return;
+        const curSel = (window.getSelection()?.toString() || '').trim();
+        const isNewSelection = curSel.length >= 2 && curSel !== (down?.prevSel || '');
+        if (isNewSelection) return;
+        ui.close();
+      }, 30);
+    },
+    true
+  );
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && ui.isOpen && !document.getElementById('ag-mn-calibrator-banner')) {
+        ui.close();
+      }
     },
     true
   );
