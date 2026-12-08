@@ -521,6 +521,16 @@
         background: rgba(242, 139, 130, 0.12);
       }
 
+      .note-delete.confirming {
+        color: #fff;
+        background: var(--danger);
+        border-color: var(--danger);
+        padding: 0 8px;
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
       .note-messages {
         display: flex;
         flex-direction: column;
@@ -763,6 +773,8 @@
       this.activeNoteId = null;
       this.notes = [];
       this.collapsedIds = new Set();
+      this.confirmDeleteId = null;
+      this.confirmDeleteTimer = null;
       this.hostStatus = { hostInstalled: false, hasAgy: false };
       this.folderStatus = { bound: false, granted: false, name: '' };
       this.toastTimer = null;
@@ -1135,7 +1147,11 @@
                       <polyline points="18 15 12 9 6 15"></polyline>
                     </svg>
                   </button>
-                  <button class="note-delete" data-action="delete" title="删除此批注">✕</button>
+                  <button
+                    class="note-delete ${this.confirmDeleteId === note.id ? 'confirming' : ''}"
+                    data-action="delete"
+                    title="${this.confirmDeleteId === note.id ? '再次点击确认永久删除本地记录' : '删除此批注'}"
+                  >${this.confirmDeleteId === note.id ? '确认删除?' : '✕'}</button>
                 </div>
               </div>
               <div class="note-messages">
@@ -1195,9 +1211,27 @@
           }
           if (action === 'delete') {
             e.stopPropagation();
-            this.collapsedIds.delete(noteId);
-            this.handlers.onDeleteNote?.(noteId);
+            if (this.confirmDeleteId === noteId) {
+              this.confirmDeleteId = null;
+              clearTimeout(this.confirmDeleteTimer);
+              this.collapsedIds.delete(noteId);
+              this.handlers.onDeleteNote?.(noteId);
+            } else {
+              this.confirmDeleteId = noteId;
+              clearTimeout(this.confirmDeleteTimer);
+              this.confirmDeleteTimer = setTimeout(() => {
+                if (this.confirmDeleteId === noteId) {
+                  this.confirmDeleteId = null;
+                  this.renderNotes(this.notes, this.activeNoteId, false);
+                }
+              }, 3500);
+              this.renderNotes(this.notes, this.activeNoteId, false);
+            }
             return;
+          }
+          if (this.confirmDeleteId) {
+            this.confirmDeleteId = null;
+            clearTimeout(this.confirmDeleteTimer);
           }
           if (action === 'locate') {
             e.stopPropagation();
