@@ -172,7 +172,8 @@
         right: 0;
         bottom: 0;
         width: 380px;
-        max-width: 100vw;
+        min-width: 280px;
+        max-width: 75vw;
         z-index: 2147483642;
         background: var(--bg-panel);
         border-top: 1px solid var(--border-subtle);
@@ -185,6 +186,37 @@
         transform: translateX(0);
         opacity: 1;
         transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease;
+      }
+
+      .drawer.resizing {
+        transition: none;
+        user-select: none;
+      }
+
+      .resize-handle {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 6px;
+        cursor: ew-resize;
+        z-index: 20;
+      }
+
+      .resize-handle::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 2px;
+        background: transparent;
+        transition: background 120ms ease;
+      }
+
+      .resize-handle:hover::after,
+      .drawer.resizing .resize-handle::after {
+        background: var(--accent);
       }
 
       .drawer.collapsed {
@@ -740,6 +772,7 @@
         </button>
 
         <aside class="drawer collapsed" id="drawer">
+          <div class="resize-handle" id="resize-handle" title="拖动调整宽度（双击恢复默认）"></div>
           <header class="drawer-header">
             <div class="header-left">
               <span class="header-title">Margin Notes</span>
@@ -773,6 +806,7 @@
       this.$edgeToggle = this.shadow.getElementById('edge-toggle');
       this.$edgeBadge = this.shadow.getElementById('edge-badge');
       this.$drawer = this.shadow.getElementById('drawer');
+      this.$resizeHandle = this.shadow.getElementById('resize-handle');
       this.$countPill = this.shadow.getElementById('count-pill');
       this.$notesList = this.shadow.getElementById('notes-list');
       this.$bridgeStatus = this.shadow.getElementById('bridge-status');
@@ -797,7 +831,72 @@
       this.$btnCollapseAll.addEventListener('click', () => this.toggleAllCollapsed());
       this.$btnFolder.addEventListener('click', () => this.handlers.onBindFolder?.());
 
+      this._initResize();
       this.syncTheme();
+    }
+
+    _initResize() {
+      const WIDTH_KEY = 'ag_mn_drawer_width';
+      const DEFAULT_WIDTH = 380;
+
+      // Restore saved width
+      try {
+        chrome.storage.local.get(WIDTH_KEY).then((res) => {
+          const saved = Number(res?.[WIDTH_KEY]);
+          if (saved >= 280 && saved <= window.innerWidth * 0.8) {
+            this.$drawer.style.width = `${saved}px`;
+          }
+        });
+      } catch {
+        // ignore
+      }
+
+      this.$resizeHandle.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.$drawer.style.width = `${DEFAULT_WIDTH}px`;
+        try {
+          chrome.storage.local.set({ [WIDTH_KEY]: DEFAULT_WIDTH });
+        } catch {
+          // ignore
+        }
+      });
+
+      this.$resizeHandle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        this.$drawer.classList.add('resizing');
+        const prevCursor = document.body.style.cursor;
+        const prevSelect = document.body.style.userSelect;
+        document.body.style.cursor = 'ew-resize';
+        document.body.style.userSelect = 'none';
+
+        let currentWidth = this.$drawer.getBoundingClientRect().width;
+
+        const onMove = (ev) => {
+          const maxW = Math.max(360, Math.floor(window.innerWidth * 0.75));
+          currentWidth = Math.min(maxW, Math.max(280, Math.round(window.innerWidth - ev.clientX)));
+          this.$drawer.style.width = `${currentWidth}px`;
+        };
+
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove, true);
+          window.removeEventListener('pointerup', onUp, true);
+          this.$drawer.classList.remove('resizing');
+          document.body.style.cursor = prevCursor;
+          document.body.style.userSelect = prevSelect;
+          try {
+            chrome.storage.local.set({ [WIDTH_KEY]: Math.round(currentWidth) });
+          } catch {
+            // ignore
+          }
+        };
+
+        window.addEventListener('pointermove', onMove, true);
+        window.addEventListener('pointerup', onUp, true);
+      });
     }
 
     expandNote(noteId) {
