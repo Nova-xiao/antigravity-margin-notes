@@ -60,6 +60,7 @@
     },
     onSubmitQuestion: (noteId, question) => handleAskQuestion(noteId, question),
     onBindFolder: () => handleBindFolder(),
+    onOpenLink: (href) => handleOpenLink(href),
   });
 
   async function persistNotes() {
@@ -189,6 +190,79 @@
       if (currentConvId === originConvId) {
         await persistNotes();
         ui.renderNotes(notes, activeNoteId, true);
+      }
+    }
+  }
+
+  function parseFileLink(href) {
+    try {
+      const u = new URL(href);
+      const filePath = decodeURIComponent(u.pathname);
+      let startLine = null;
+      let endLine = null;
+      const m = (u.hash || '').match(/^#L(\d+)(?:-L?(\d+))?$/i);
+      if (m) {
+        startLine = Number(m[1]);
+        endLine = m[2] ? Number(m[2]) : startLine;
+      }
+      return { filePath, startLine, endLine };
+    } catch {
+      return null;
+    }
+  }
+
+  function tryOpenInNativeAntigravitySidePane(href, filePath) {
+    // Check if Antigravity's main chat already has a native file button or anchor for this path
+    const nativeBtn = Array.from(document.querySelectorAll('button[title], a[href]')).find((el) => {
+      if (el.closest('#ag-margin-notes-root')) return false;
+      const title = el.getAttribute('title') || '';
+      const aHref = el.getAttribute('href') || '';
+      return title === filePath || aHref === href || aHref === `file://${filePath}`;
+    });
+    if (nativeBtn) {
+      ui.close();
+      nativeBtn.click();
+      return true;
+    }
+    return false;
+  }
+
+  async function handleOpenLink(href) {
+    const raw = String(href || '').trim();
+    if (!raw) return;
+
+    if (/^(https?:\/\/|mailto:)/i.test(raw)) {
+      const res = await chrome.runtime.sendMessage({ type: 'AG_MN_OPEN_URL', url: raw }).catch(() => null);
+      if (!res?.ok) {
+        ui.showToast(res?.error || '打开网页链接失败');
+      }
+      return;
+    }
+
+    if (/^file:\/\//i.test(raw)) {
+      const parsed = parseFileLink(raw);
+      if (!parsed?.filePath) return;
+
+      // 1. Prefer Antigravity's native side-panel file opener when available in the conversation
+      if (tryOpenInNativeAntigravitySidePane(raw, parsed.filePath)) {
+        return;
+      }
+
+      // 2. Fallback: read via Native Host and display in the integrated side-pane File Viewer
+      const res = await chrome.runtime
+        .sendMessage({ type: 'AG_MN_READ_FILE', filePath: parsed.filePath })
+        .catch(() => null);
+      if (res?.ok) {
+        ui.showFilePreview({
+          fileName: res.fileName,
+          filePath: res.filePath,
+          content: res.content,
+          truncated: res.truncated,
+          startLine: parsed.startLine,
+          endLine: parsed.endLine,
+        });
+      } else {
+        ui.showToast(res?.error || '无法读取该本地文件');
       }
     }
   }

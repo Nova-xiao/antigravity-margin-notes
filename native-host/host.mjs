@@ -359,6 +359,43 @@ function handleLoadNotesFromFolder(msg) {
   }
 }
 
+function handleReadFile(msg) {
+  const { requestId, filePath } = msg;
+  if (!filePath || typeof filePath !== 'string') {
+    sendMessage({ type: 'read_file_result', requestId, ok: false, error: '无效文件路径' });
+    return;
+  }
+  try {
+    const resolved = path.resolve(filePath);
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile()) {
+      sendMessage({ type: 'read_file_result', requestId, ok: false, error: '目标不是普通文件' });
+      return;
+    }
+    const MAX_BYTES = 200 * 1024;
+    const fd = fs.openSync(resolved, 'r');
+    const buf = Buffer.alloc(Math.min(stat.size, MAX_BYTES));
+    const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    sendMessage({
+      type: 'read_file_result',
+      requestId,
+      ok: true,
+      filePath: resolved,
+      fileName: path.basename(resolved),
+      content: buf.subarray(0, bytesRead).toString('utf8'),
+      truncated: stat.size > MAX_BYTES,
+    });
+  } catch (err) {
+    sendMessage({
+      type: 'read_file_result',
+      requestId,
+      ok: false,
+      error: err?.message || '读取文件失败',
+    });
+  }
+}
+
 async function handleMessage(msg) {
   if (!msg || !msg.action) return;
 
@@ -391,5 +428,10 @@ async function handleMessage(msg) {
 
   if (msg.action === 'load_notes_from_folder') {
     handleLoadNotesFromFolder(msg);
+    return;
+  }
+
+  if (msg.action === 'read_file') {
+    handleReadFile(msg);
   }
 }

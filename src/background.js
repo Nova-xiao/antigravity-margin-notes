@@ -306,4 +306,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false, notes: null }));
     return true;
   }
+
+  if (msg.type === 'AG_MN_OPEN_URL') {
+    const url = String(msg.url || '').trim();
+    if (/^(https?:\/\/|mailto:)/i.test(url)) {
+      chrome.tabs.create({ url }).then(
+        () => sendResponse({ ok: true }),
+        (err) => sendResponse({ ok: false, error: err?.message || '无法打开链接' })
+      );
+      return true;
+    }
+    sendResponse({ ok: false, error: '不支持的链接协议' });
+    return;
+  }
+
+  if (msg.type === 'AG_MN_READ_FILE') {
+    sendNativeRpc({ action: 'read_file', filePath: msg.filePath }, 10000)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || '读取文件失败' }));
+    return true;
+  }
 });

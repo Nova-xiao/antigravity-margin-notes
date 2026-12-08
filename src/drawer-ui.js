@@ -807,6 +807,72 @@
       .toast.show {
         display: block;
       }
+
+      /* Integrated side-pane File Viewer for file:// links */
+      .file-viewer {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        background: var(--bg-panel);
+        display: none;
+        flex-direction: column;
+      }
+
+      .file-viewer.open {
+        display: flex;
+      }
+
+      .file-viewer-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+        background: var(--bg-surface);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .file-viewer-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+      }
+
+      .file-viewer-body {
+        flex: 1;
+        overflow: auto;
+        padding: 8px 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11.5px;
+        line-height: 1.5;
+      }
+
+      .fv-line {
+        display: flex;
+        padding: 0 12px 0 0;
+      }
+
+      .fv-line.hl {
+        background: var(--accent-bg);
+      }
+
+      .fv-num {
+        width: 42px;
+        flex-shrink: 0;
+        text-align: right;
+        padding-right: 10px;
+        color: var(--text-muted);
+        user-select: none;
+      }
+
+      .fv-code {
+        white-space: pre;
+        color: var(--text-primary);
+      }
     `;
   }
 
@@ -887,6 +953,13 @@
 
           <div class="notes-list" id="notes-list"></div>
           <div class="toast" id="toast"></div>
+          <div class="file-viewer" id="file-viewer">
+            <div class="file-viewer-header">
+              <button class="icon-btn" id="fv-back" type="button">← 返回批注</button>
+              <span class="file-viewer-title" id="fv-title"></span>
+            </div>
+            <div class="file-viewer-body" id="fv-body"></div>
+          </div>
         </aside>
       `;
 
@@ -903,6 +976,10 @@
       this.$btnFolder = this.shadow.getElementById('btn-folder');
       this.$btnClose = this.shadow.getElementById('btn-close');
       this.$toast = this.shadow.getElementById('toast');
+      this.$fileViewer = this.shadow.getElementById('file-viewer');
+      this.$fvBack = this.shadow.getElementById('fv-back');
+      this.$fvTitle = this.shadow.getElementById('fv-title');
+      this.$fvBody = this.shadow.getElementById('fv-body');
 
       this.$askPill.addEventListener('mousedown', (e) => {
         e.preventDefault();
@@ -918,9 +995,36 @@
       this.$btnClose.addEventListener('click', () => this.close());
       this.$btnCollapseAll.addEventListener('click', () => this.toggleAllCollapsed());
       this.$btnFolder.addEventListener('click', () => this.handlers.onBindFolder?.());
+      this.$fvBack.addEventListener('click', () => this.hideFilePreview());
 
       this._initResize();
       this.syncTheme();
+    }
+
+    showFilePreview({ fileName, filePath, content, truncated, startLine, endLine }) {
+      this.$fvTitle.textContent = fileName || filePath || '文件预览';
+      this.$fvTitle.title = filePath || '';
+      const lines = String(content || '').split('\n');
+      this.$fvBody.innerHTML = lines
+        .map((line, idx) => {
+          const num = idx + 1;
+          const isHl = startLine && num >= startLine && num <= (endLine || startLine);
+          return `<div class="fv-line ${isHl ? 'hl' : ''}" data-line="${num}"><span class="fv-num">${num}</span><span class="fv-code">${escapeHtml(
+            line
+          )}</span></div>`;
+        })
+        .join('') + (truncated ? '<div class="fv-line"><span class="fv-num">...</span><span class="fv-code">（文件较大，仅预览前 200KB）</span></div>' : '');
+      this.$fileViewer.classList.add('open');
+      if (startLine) {
+        const targetEl = this.$fvBody.querySelector(`.fv-line[data-line="${startLine}"]`);
+        if (targetEl) {
+          setTimeout(() => targetEl.scrollIntoView({ block: 'center' }), 30);
+        }
+      }
+    }
+
+    hideFilePreview() {
+      this.$fileViewer.classList.remove('open');
     }
 
     _initResize() {
@@ -1246,6 +1350,15 @@
         const noteId = card.dataset.noteId;
 
         card.addEventListener('click', (e) => {
+          const link = e.target?.closest?.('a[href]');
+          if (link) {
+            e.preventDefault();
+            e.stopPropagation();
+            const href = link.getAttribute('href');
+            if (href) this.handlers.onOpenLink?.(href);
+            return;
+          }
+
           const action = e.target?.closest?.('[data-action]')?.dataset?.action;
           if (action === 'collapse') {
             e.stopPropagation();
