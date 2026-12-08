@@ -40,7 +40,6 @@
       ui.renderNotes(notes, activeNoteId, false);
     },
     onSubmitQuestion: (noteId, question) => handleAskQuestion(noteId, question),
-    onCalibrate: () => handleCalibrate(),
     onBindFolder: () => handleBindFolder(),
   });
 
@@ -138,20 +137,6 @@
       ui.renderNotes(notes, activeNoteId, true);
       await refreshStatus();
     }
-  }
-
-  function handleCalibrate() {
-    ui.close();
-    Bridge.startCalibration({
-      onComplete: async () => {
-        ui.open();
-        await refreshStatus();
-        ui.showToast('Side Question 校准成功，现在可以直接划词提问了');
-      },
-      onCancel: () => {
-        ui.open();
-      },
-    });
   }
 
   async function handleBindFolder() {

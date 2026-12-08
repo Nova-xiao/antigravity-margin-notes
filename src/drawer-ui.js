@@ -586,9 +586,6 @@
               <button class="icon-btn" id="btn-folder" type="button" title="绑定本地项目文件夹同步 .json / .md">
                 <span>目录</span>
               </button>
-              <button class="icon-btn" id="btn-calibrate" type="button" title="点选绑定网页中的 Side Question 输入框与回答区">
-                <span>校准</span>
-              </button>
               <button class="icon-btn" id="btn-close" type="button" title="收起侧栏">✕</button>
             </div>
           </header>
@@ -615,7 +612,6 @@
       this.$bridgeStatus = this.shadow.getElementById('bridge-status');
       this.$folderStatus = this.shadow.getElementById('folder-status');
       this.$btnFolder = this.shadow.getElementById('btn-folder');
-      this.$btnCalibrate = this.shadow.getElementById('btn-calibrate');
       this.$btnClose = this.shadow.getElementById('btn-close');
       this.$toast = this.shadow.getElementById('toast');
 
@@ -631,7 +627,6 @@
 
       this.$edgeToggle.addEventListener('click', () => this.open());
       this.$btnClose.addEventListener('click', () => this.close());
-      this.$btnCalibrate.addEventListener('click', () => this.handlers.onCalibrate?.());
       this.$btnFolder.addEventListener('click', () => this.handlers.onBindFolder?.());
     }
 
@@ -684,14 +679,9 @@
       if (folderStatus) this.folderStatus = folderStatus;
 
       const dotClass = this.bridgeStatus.ready ? 'ok' : 'warn';
-      let label = '待校准（点右上角「校准」）';
-      if (this.bridgeStatus.ready) {
-        if (this.bridgeStatus.mode === 'calibrated' || this.bridgeStatus.mode === 'calibrated-standby') {
-          label = '已就绪（自动代理）';
-        } else {
-          label = '已连接（自动代理）';
-        }
-      }
+      const label = this.bridgeStatus.ready
+        ? '已就绪（自动代理 Side Question）'
+        : '请先打开一个对话';
       this.$bridgeStatus.innerHTML = `<span class="dot ${dotClass}"></span><span>${escapeHtml(
         label
       )}</span>`;
@@ -718,7 +708,7 @@
           <div class="empty-state">
             在左侧长回答中选中任意文字，<br>
             点击 <strong>Ask about it</strong> 即可在此创建锚定批注。<br><br>
-            无需手动打开原生 Side Question 栏——首次使用点右上角「校准」绑定一次，之后提问会自动在后台代发并回传回答。
+            无需手动打开原生 Side Question，提问时会自动在后台代发并回传回答。
           </div>
         `;
         return;
