@@ -939,6 +939,12 @@
       if (noteId) this.collapsedIds.add(noteId);
     }
 
+    collapseNotes(noteIds) {
+      for (const id of noteIds || []) {
+        this.collapsedIds.add(id);
+      }
+    }
+
     toggleAllCollapsed() {
       if (this.notes.length === 0) return;
       const allCollapsed = this.notes.every((n) => this.collapsedIds.has(n.id));

@@ -79,7 +79,7 @@
     ui.setStatus({ hostStatus, folderStatus });
   }
 
-  async function loadConversation(convId) {
+  async function loadConversation(convId, { collapseExisting = true } = {}) {
     currentConvId = convId;
     const [loadedNotes, inflightRes] = await Promise.all([
       Storage.loadNotes(convId),
@@ -93,6 +93,11 @@
       }
       return { ...n, isPending: false, streamingText: '' };
     });
+
+    if (collapseExisting) {
+      // Collapse historical notes by default (keep any currently streaming note visible)
+      ui.collapseNotes(notes.filter((n) => !n.isPending).map((n) => n.id));
+    }
 
     activeNoteId = notes[0]?.id || null;
     ui.renderNotes(notes, activeNoteId, false);
@@ -114,6 +119,9 @@
     const { quote, range } = pendingSelection;
     pendingSelection = null;
 
+    // Collapse older notes so the new note has clean focus at the top
+    ui.collapseNotes(notes.map((n) => n.id));
+
     const noteId = `mn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const newNote = {
       id: noteId,
@@ -129,6 +137,7 @@
 
     notes = [newNote, ...notes];
     activeNoteId = noteId;
+    ui.expandNote(noteId);
     Anchor.setActiveHighlight(noteId);
 
     ui.open();
@@ -167,7 +176,7 @@
 
       if (!res?.ok) {
         if (currentConvId === originConvId) {
-          await loadConversation(originConvId);
+          await loadConversation(originConvId, { collapseExisting: false });
         }
       }
     } catch (err) {
@@ -357,10 +366,11 @@
     if (msg?.type === 'AG_MN_STREAM_UPDATE') {
       if (msg.convId !== currentConvId) return;
       if (msg.done) {
-        // Reload authoritative persisted notes from storage
-        loadConversation(currentConvId).then(() => {
+        // Reload authoritative persisted notes without re-collapsing the active note
+        loadConversation(currentConvId, { collapseExisting: false }).then(() => {
           if (msg.noteId) {
             activeNoteId = msg.noteId;
+            ui.expandNote(msg.noteId);
             ui.renderNotes(notes, activeNoteId, true);
           }
         });
