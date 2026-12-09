@@ -165,10 +165,10 @@
         justify-content: center;
       }
 
-      /* Main collapsible right drawer — full-height split pane sharing page width */
+      /* Main collapsible right drawer — split pane docked right below the top bar */
       .drawer {
         position: fixed;
-        top: 0;
+        top: var(--ag-top-offset, 44px);
         right: 0;
         bottom: 0;
         width: 380px;
@@ -176,6 +176,7 @@
         max-width: 70vw;
         z-index: 2147483642;
         background: var(--bg-panel);
+        border-top: 1px solid var(--border-subtle);
         border-left: 1px solid var(--border-subtle);
         border-radius: 0;
         box-shadow: -2px 0 16px rgba(0, 0, 0, 0.16);
