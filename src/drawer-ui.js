@@ -165,21 +165,20 @@
         justify-content: center;
       }
 
-      /* Main collapsible right drawer — docked cleanly like native Side Question */
+      /* Main collapsible right drawer — full-height split pane sharing page width */
       .drawer {
         position: fixed;
-        top: var(--ag-top-offset, 44px);
+        top: 0;
         right: 0;
         bottom: 0;
         width: 380px;
         min-width: 280px;
-        max-width: 75vw;
+        max-width: 70vw;
         z-index: 2147483642;
         background: var(--bg-panel);
-        border-top: 1px solid var(--border-subtle);
         border-left: 1px solid var(--border-subtle);
         border-radius: 0;
-        box-shadow: -4px 0 24px rgba(0, 0, 0, 0.22);
+        box-shadow: -2px 0 16px rgba(0, 0, 0, 0.16);
         display: flex;
         flex-direction: column;
         overflow: hidden;
@@ -198,7 +197,7 @@
         top: 0;
         left: 0;
         bottom: 0;
-        width: 6px;
+        width: 7px;
         cursor: ew-resize;
         z-index: 20;
       }
@@ -217,6 +216,29 @@
       .resize-handle:hover::after,
       .drawer.resizing .resize-handle::after {
         background: var(--accent);
+      }
+
+      .resize-ratio-badge {
+        position: absolute;
+        top: 50%;
+        left: 14px;
+        transform: translateY(-50%);
+        z-index: 25;
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-active);
+        color: var(--text-primary);
+        font-size: 11.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        box-shadow: var(--shadow-sm);
+        pointer-events: none;
+        display: none;
+      }
+
+      .drawer.resizing .resize-ratio-badge {
+        display: inline-flex;
       }
 
       .drawer.collapsed {
@@ -940,7 +962,8 @@
         </button>
 
         <aside class="drawer collapsed" id="drawer">
-          <div class="resize-handle" id="resize-handle" title="拖动调整宽度（双击恢复默认）"></div>
+          <div class="resize-handle" id="resize-handle" title="拖动调整分栏比例（双击恢复默认）"></div>
+          <div class="resize-ratio-badge" id="resize-ratio-badge">35%</div>
           <header class="drawer-header">
             <div class="header-left">
               <span class="header-title">Margin Notes</span>
@@ -982,6 +1005,7 @@
       this.$edgeBadge = this.shadow.getElementById('edge-badge');
       this.$drawer = this.shadow.getElementById('drawer');
       this.$resizeHandle = this.shadow.getElementById('resize-handle');
+      this.$resizeBadge = this.shadow.getElementById('resize-ratio-badge');
       this.$countPill = this.shadow.getElementById('count-pill');
       this.$notesList = this.shadow.getElementById('notes-list');
       this.$bridgeStatus = this.shadow.getElementById('bridge-status');
@@ -1041,28 +1065,58 @@
       this.$fileViewer.classList.remove('open');
     }
 
-    _initResize() {
-      const WIDTH_KEY = 'ag_mn_drawer_width';
-      const DEFAULT_WIDTH = 380;
+    _computeDrawerWidth(ratio = this.drawerRatio) {
+      const vw = Math.max(400, window.innerWidth);
+      const minW = 280;
+      const maxW = Math.max(360, Math.floor(vw * 0.70));
+      const raw = Math.round(vw * ratio);
+      return Math.min(maxW, Math.max(minW, raw));
+    }
 
-      // Restore saved width
+    _applyDrawerWidth(widthPx) {
+      const w = Math.round(widthPx);
+      this.$drawer.style.width = `${w}px`;
+      document.documentElement.style.setProperty('--ag-mn-drawer-width', `${w}px`);
+      if (this.$resizeBadge) {
+        const pct = Math.round((w / Math.max(1, window.innerWidth)) * 100);
+        this.$resizeBadge.textContent = `${100 - pct}% / ${pct}%`;
+      }
+    }
+
+    _initResize() {
+      const RATIO_KEY = 'ag_mn_drawer_ratio';
+      const DEFAULT_RATIO = 0.34;
+      this.drawerRatio = DEFAULT_RATIO;
+
+      // Restore saved split ratio
       try {
-        chrome.storage.local.get(WIDTH_KEY).then((res) => {
-          const saved = Number(res?.[WIDTH_KEY]);
-          if (saved >= 280 && saved <= window.innerWidth * 0.8) {
-            this.$drawer.style.width = `${saved}px`;
+        chrome.storage.local.get(RATIO_KEY).then((res) => {
+          const saved = Number(res?.[RATIO_KEY]);
+          if (saved >= 0.20 && saved <= 0.70) {
+            this.drawerRatio = saved;
+            this._applyDrawerWidth(this._computeDrawerWidth(this.drawerRatio));
           }
         });
       } catch {
         // ignore
       }
 
+      this._applyDrawerWidth(this._computeDrawerWidth(this.drawerRatio));
+
+      // Keep split ratio consistent when browser window resizes
+      window.addEventListener('resize', () => {
+        if (this.isOpen) {
+          this._applyDrawerWidth(this._computeDrawerWidth(this.drawerRatio));
+        }
+      });
+
       this.$resizeHandle.addEventListener('dblclick', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.$drawer.style.width = `${DEFAULT_WIDTH}px`;
+        this.drawerRatio = DEFAULT_RATIO;
+        this._applyDrawerWidth(this._computeDrawerWidth(DEFAULT_RATIO));
         try {
-          chrome.storage.local.set({ [WIDTH_KEY]: DEFAULT_WIDTH });
+          chrome.storage.local.set({ [RATIO_KEY]: DEFAULT_RATIO });
         } catch {
           // ignore
         }
@@ -1074,6 +1128,7 @@
         e.stopPropagation();
 
         this.$drawer.classList.add('resizing');
+        document.documentElement.classList.add('ag-mn-resizing');
         const prevCursor = document.body.style.cursor;
         const prevSelect = document.body.style.userSelect;
         document.body.style.cursor = 'ew-resize';
@@ -1082,19 +1137,22 @@
         let currentWidth = this.$drawer.getBoundingClientRect().width;
 
         const onMove = (ev) => {
-          const maxW = Math.max(360, Math.floor(window.innerWidth * 0.75));
-          currentWidth = Math.min(maxW, Math.max(280, Math.round(window.innerWidth - ev.clientX)));
-          this.$drawer.style.width = `${currentWidth}px`;
+          const vw = Math.max(400, window.innerWidth);
+          const maxW = Math.max(360, Math.floor(vw * 0.70));
+          currentWidth = Math.min(maxW, Math.max(280, Math.round(vw - ev.clientX)));
+          this.drawerRatio = currentWidth / vw;
+          this._applyDrawerWidth(currentWidth);
         };
 
         const onUp = () => {
           window.removeEventListener('pointermove', onMove, true);
           window.removeEventListener('pointerup', onUp, true);
           this.$drawer.classList.remove('resizing');
+          document.documentElement.classList.remove('ag-mn-resizing');
           document.body.style.cursor = prevCursor;
           document.body.style.userSelect = prevSelect;
           try {
-            chrome.storage.local.set({ [WIDTH_KEY]: Math.round(currentWidth) });
+            chrome.storage.local.set({ [RATIO_KEY]: Number(this.drawerRatio.toFixed(4)) });
           } catch {
             // ignore
           }
@@ -1172,12 +1230,15 @@
     open() {
       this.isOpen = true;
       this.syncTheme();
+      this._applyDrawerWidth(this._computeDrawerWidth(this.drawerRatio));
+      document.documentElement.classList.add('ag-mn-split-open');
       this.$drawer.classList.remove('collapsed');
       this.$edgeToggle.classList.add('hidden');
     }
 
     close() {
       this.isOpen = false;
+      document.documentElement.classList.remove('ag-mn-split-open', 'ag-mn-resizing');
       this.$drawer.classList.add('collapsed');
       this.$edgeToggle.classList.remove('hidden');
     }
