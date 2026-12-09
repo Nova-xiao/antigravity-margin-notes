@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Antigravity Margin Notes",
-  "version": "2.3.1",
-  "description": "在 Antigravity 网页端划词批注提问：通过 Native Messaging 自动调用本地 agy CLI（零前端干扰、带完整主对话上下文）并支持本地项目目录同步。",
+  "name": "Margin Notes for Antigravity",
+  "version": "2.3.2",
+  "description": "Add Word-style anchored margin notes, split-pane Q&A, Markdown/LaTeX rendering, and local folder sync to Google Antigravity Web.",
   "permissions": [
     "storage",
     "activeTab",
@@ -11,13 +11,8 @@
   ],
   "host_permissions": [
     "https://antigravity.static.usercontent.goog/*",
-    "https://*.usercontent.goog/*",
     "https://antigravity.google/*",
-    "https://*.antigravity.google/*",
-    "https://antigravity.google.com/*",
-    "https://*.antigravity.google.com/*",
-    "http://localhost:*/*",
-    "http://127.0.0.1:*/*"
+    "https://antigravity.google.com/*"
   ],
   "background": {
     "service_worker": "src/background.js"
@@ -28,7 +23,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Antigravity Margin Notes",
+    "default_title": "Margin Notes for Antigravity",
     "default_popup": "src/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -39,9 +34,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://antigravity.static.usercontent.goog/*",
-        "http://localhost:*/*",
-        "http://127.0.0.1:*/*"
+        "https://antigravity.static.usercontent.goog/*"
       ],
       "all_frames": true,
       "css": [
